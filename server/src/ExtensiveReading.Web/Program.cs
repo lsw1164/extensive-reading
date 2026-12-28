@@ -99,13 +99,6 @@ app.Use((context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     return next();
 });
-app.Use((context, next) =>
-{
-    // Telegram opens the Mini App at one fixed address and adds the link's value to it.
-    if (context.Request.Query["tgWebAppStartParam"] != AppSettings.PaidStart) return next();
-    context.Response.Redirect("/paid");
-    return Task.CompletedTask;
-});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();

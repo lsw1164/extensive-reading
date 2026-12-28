@@ -128,7 +128,7 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
-    public async Task Posts_the_settlement_once_with_buttons()
+    public async Task Posts_the_settlement_once_with_a_button()
     {
         await AddUser("1");
         (await RunJob()).EnsureSuccessStatusCode();
@@ -138,9 +138,8 @@ public sealed class WebTests : IDisposable
         Assert.Equal("sendMessage", method);
         Assert.Contains("👉 낼 돈 6,000원", (string)body["text"]!);
         var rows = body["reply_markup"]!["inline_keyboard"]!.AsArray();
-        Assert.Equal("벌금 납부 알리기", (string)rows[0]![0]!["text"]!);
-        Assert.Equal("https://t.me/test_bot/app?startapp=paid", (string)rows[0]![0]!["url"]!);
-        Assert.Equal("https://t.me/test_bot/app", (string)rows[1]![0]!["url"]!);
+        Assert.Equal("""{"text":"내 벌금 확인 및 납부 알리기","url":"https://t.me/test_bot/app"}""",
+            Assert.Single(Assert.Single(rows)!.AsArray())!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
     [EmulatorFact]
@@ -163,20 +162,17 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
-    public async Task Group_button_opens_the_page_that_asks_first()
+    public async Task Opening_the_payment_page_reports_nothing_until_confirmed()
     {
         await AddUser("1");
         await AddUser("2");
         await RunJob();
         telegram.Calls.Clear();
 
-        const string opened = "/?tgWebAppStartParam=paid";
-        Assert.Equal("/paid", (await Browser().GetAsync(opened)).Headers.Location!.ToString());
-        Assert.Equal("?ReturnUrl=%2Fpaid", (await Browser().GetAsync("/paid")).Headers.Location!.Query);
         var browser = await SignIn("1");
-        Assert.Equal("/paid", (await browser.GetAsync(opened)).Headers.Location!.ToString());
+        Assert.Contains("href=\"/paid\"", await Html(browser, "/"));
         Assert.Contains("6,000원을 입금하셨나요?", await Html(browser, "/paid"));
-        Assert.Empty(telegram.Calls); // Opening it reports nothing.
+        Assert.Empty(telegram.Calls);
 
         await Press(1);
         await Press(1);

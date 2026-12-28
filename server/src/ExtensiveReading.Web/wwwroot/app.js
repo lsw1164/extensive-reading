@@ -18,7 +18,7 @@
     document.getElementById("open-text").textContent = "모임 그룹에 있는 텔레그램 계정으로 로그인하세요.";
     login.hidden = false;
   } else if (open && !app?.initData) {
-    fail("텔레그램 그룹의 ‘내 내역 보기’ 버튼으로 열어 주세요.");
+    fail("텔레그램 그룹의 ‘내 벌금 확인 및 납부 알리기’ 버튼으로 열어 주세요.");
   } else if (open) {
     fetch("/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: app.initData }) })
       .then(r => r.ok ? location.replace(open.dataset.return) : fail("창을 닫고 텔레그램에서 다시 열어 주세요."))
