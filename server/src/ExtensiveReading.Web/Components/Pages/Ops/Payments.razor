@@ -20,7 +20,7 @@
                         <tr>
                             <td>
                                 <a href="/ops/member/@Uri.EscapeDataString(m.Id)"><b>@m.Name@(m.IsActive ? "" : " (나감)")</b></a>
-                                <span class="small mute">@(m.RealName ?? "실명 없음") · 벌금 @SettlementMessage.Won(l.Charged - l.Waived)@(l.Waived > 0 ? $" · 면책 {SettlementMessage.Won(l.Waived)}" : "")</span>
+                                <span class="small mute">@(m.RealName ?? "실명 없음") · 벌금 @SettlementMessage.Won(l.Charged)@(l.Waived > 0 ? $" · 면책 {SettlementMessage.Won(l.Waived)}" : "")</span>
                                 @if (l.AwaitingConfirmation > 0) { <span class="small wait">확인 대기 @SettlementMessage.Won(l.AwaitingConfirmation)</span> }
                             </td>
                             <td>@SettlementMessage.Won(l.Received)</td>
