@@ -9,7 +9,15 @@
     document.getElementById("open-text").textContent = text;
   };
 
-  if (open && !app?.initData) {
+  const login = document.getElementById("login");
+  const signOut = document.getElementById("sign-out");
+  if (signOut && !app?.initData) signOut.hidden = false;
+
+  if (open && !app?.initData && login) {
+    open.querySelector("h1").textContent = "독서 인증";
+    document.getElementById("open-text").textContent = "모임 그룹에 있는 텔레그램 계정으로 로그인하세요.";
+    login.hidden = false;
+  } else if (open && !app?.initData) {
     fail("텔레그램 그룹의 ‘내 내역 보기’ 버튼으로 열어 주세요.");
   } else if (open) {
     fetch("/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: app.initData }) })

@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using ExtensiveReading.Core;
@@ -44,13 +43,15 @@ services.AddDataProtection().SetApplicationName("extensive-reading");
 services.AddOptions<KeyManagementOptions>().Configure<FirestoreDb>((o, db) => o.XmlRepository = new FirestoreKeyRepository(db));
 services.AddScoped<Viewer>();
 services.AddScoped<IAuthorizationHandler, ActiveMemberHandler>();
-services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+var auth = services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.LoginPath = "/open";
     o.AccessDeniedPath = "/not-member";
     o.ExpireTimeSpan = TimeSpan.FromDays(1);
     if (!preview) InsideTelegram(o.Cookie);
 });
+var startup = AppSettings.From(builder.Configuration);
+if (startup.LoginSecret is { } loginSecret) TelegramLogin.Add(auth, startup.BotToken, loginSecret);
 services.AddAuthorizationBuilder().AddPolicy("member", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement()))
     .AddPolicy("operator", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement(), new OperatorRequirement()));
 services.AddAntiforgery(o =>
@@ -105,6 +106,12 @@ app.MapPost("/auth/telegram", async (SignIn body, HttpContext context, TimeProvi
     return Results.NoContent();
 });
 
+if (settings.LoginSecret is not null)
+{
+    app.MapGet("/auth/login", (string? returnUrl) =>
+        Results.Challenge(new AuthenticationProperties { RedirectUri = TelegramLogin.SafePath(returnUrl) }, [TelegramLogin.Scheme]));
+}
+
 var actions = app.MapGroup("/actions").RequireAuthorization("member").AddEndpointFilter(async (context, next) =>
 {
     try
@@ -117,6 +124,13 @@ var actions = app.MapGroup("/actions").RequireAuthorization("member").AddEndpoin
     }
 
     return await next(context);
+});
+
+app.MapPost("/auth/sign-out", async (HttpContext context, IAntiforgery antiforgery) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+    await context.SignOutAsync();
+    return Results.LocalRedirect("/open");
 });
 
 actions.MapPost("/paid", async (Viewer viewer, PaymentReports reports, CancellationToken ct) =>
@@ -198,8 +212,7 @@ app.MapPost("/telegram/webhook", async (HttpRequest request, TelegramUpdate upda
 if (preview) DevPreview.Map(app, SignInAsync);
 app.Run();
 
-static Task SignInAsync(HttpContext context, string userId) => context.SignInAsync(new ClaimsPrincipal(
-    new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], CookieAuthenticationDefaults.AuthenticationScheme)));
+static Task SignInAsync(HttpContext context, string userId) => context.SignInAsync(TelegramLogin.Principal(userId));
 
 // Telegram Web shows the app in a frame of another site, where only such cookies are kept.
 static void InsideTelegram(CookieBuilder cookie)

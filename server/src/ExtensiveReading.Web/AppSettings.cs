@@ -7,6 +7,9 @@ public sealed record AppSettings(
     /// <summary>Operators who cannot be removed on screen. The first one has to come from here.</summary>
     public IReadOnlySet<string> OperatorIds { get; init; } = new HashSet<string>();
 
+    /// <summary>Client Secret from BotFather. Without it, only the Mini App can sign in.</summary>
+    public string? LoginSecret { get; init; }
+
     public static AppSettings From(IConfiguration config)
     {
         string Required(string name) =>
@@ -20,6 +23,7 @@ public sealed record AppSettings(
             Required("JOB_TOKEN"),
             config["DASHBOARD_URL"] is { Length: > 0 } url ? url : null)
         {
+            LoginSecret = config["TELEGRAM_LOGIN_SECRET"] is { Length: > 0 } secret ? secret : null,
             OperatorIds = (config["OPERATOR_IDS"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet()
         };
     }

@@ -38,6 +38,7 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 | `TELEGRAM_WEBHOOK_SECRET_TOKEN` | 웹훅 요청이 텔레그램에서 왔는지 확인 |
 | `JOB_TOKEN` | GitHub Actions가 정산을 실행할 때 쓰는 토큰 |
 | `OPERATOR_IDS` | 첫 운영자의 텔레그램 ID. 여러 명이면 쉼표로 구분한다. 다른 운영자는 화면에서 추가한다 |
+| `TELEGRAM_LOGIN_SECRET` | 선택. BotFather의 Login Widget에서 받은 Client Secret. 있으면 일반 브라우저에서 "텔레그램으로 로그인"을 쓸 수 있다. BotFather에 `https://<앱 주소>/auth/callback`을 등록한다 |
 | `DASHBOARD_URL` | 미니 앱 주소 (`https://t.me/...`) |
 
 ## 주소

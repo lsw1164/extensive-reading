@@ -1,14 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using ExtensiveReading.Data;
 using ExtensiveReading.Core;
 using ExtensiveReading.Web;
+using ExtensiveReading.Web.Auth;
 using Google.Cloud.Firestore;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace ExtensiveReading.Tests;
 
@@ -34,6 +39,43 @@ public sealed class WebTests : IDisposable
         public override DateTimeOffset GetUtcNow() => Week.End.AddHours(5);
     }
 
+    /// <summary>Telegram's login server, with its own signing key.</summary>
+    private sealed class FakeLogin : HttpMessageHandler
+    {
+        private readonly RsaSecurityKey key = new(RSA.Create(2048)) { KeyId = "k" };
+        public Dictionary<string, object> Claims { get; } = new() { ["sub"] = "555", ["id"] = 1 };
+        public string Audience { get; set; } = "test-bot";
+        public bool WrongKey { get; set; }
+        public string? TokenRequest { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            const string url = "https://oauth.telegram.org";
+            object body;
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/.well-known/openid-configuration":
+                    body = new { issuer = url, authorization_endpoint = url + "/auth", token_endpoint = url + "/token", jwks_uri = url + "/keys" };
+                    break;
+                case "/keys":
+                    var p = key.Rsa.ExportParameters(false);
+                    body = new { keys = new[] { new { kty = "RSA", kid = "k", alg = "RS256", n = Base64UrlEncoder.Encode(p.Modulus), e = Base64UrlEncoder.Encode(p.Exponent) } } };
+                    break;
+                default:
+                    TokenRequest = await request.Content!.ReadAsStringAsync(ct);
+                    var signer = WrongKey ? new RsaSecurityKey(RSA.Create(2048)) { KeyId = "k" } : key;
+                    body = new { access_token = "a", token_type = "Bearer", id_token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+                    {
+                        Issuer = url, Audience = Audience, Claims = Claims, Expires = DateTime.UtcNow.AddHours(1), SigningCredentials = new(signer, "RS256")
+                    }) };
+                    break;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
+        }
+    }
+
+    private readonly FakeLogin login = new();
     private readonly FakeTelegram telegram = new();
     private readonly WebApplicationFactory<Program> factory;
 
@@ -46,10 +88,12 @@ public sealed class WebTests : IDisposable
         b.UseSetting("TELEGRAM_WEBHOOK_SECRET_TOKEN", "hook");
         b.UseSetting("JOB_TOKEN", "job");
         b.UseSetting("OPERATOR_IDS", "9");
+        b.UseSetting("TELEGRAM_LOGIN_SECRET", "login-secret");
         b.UseSetting("DASHBOARD_URL", "https://t.me/test_bot/app");
         b.ConfigureTestServices(s =>
         {
             s.AddSingleton<TimeProvider>(new FixedClock());
+            s.Configure<OpenIdConnectOptions>(TelegramLogin.Scheme, o => o.BackchannelHttpHandler = login);
             s.AddHttpClient<TelegramClient>().ConfigurePrimaryHttpMessageHandler(() => telegram);
         });
     });
@@ -596,5 +640,62 @@ public sealed class WebTests : IDisposable
         await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 08:00:00"));
         Assert.Contains("입금이 안 보이는 멤버", await Html(op, "/ops/bank"));
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
+    }
+
+    // Sign-in from an ordinary browser
+
+    /// <summary>Goes to Telegram and back, and returns where the browser ends up.</summary>
+    private static async Task<string> LogIn(HttpClient browser, string returnUrl = "/members", string? state = null)
+    {
+        var start = (await browser.GetAsync("/auth/login?returnUrl=" + Uri.EscapeDataString(returnUrl))).Headers.Location!;
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(start.Query);
+        Assert.Equal(("oauth.telegram.org", "test-bot", "https://localhost/auth/callback", "S256"),
+            (start.Host, query["client_id"].ToString(), query["redirect_uri"].ToString(), query["code_challenge_method"].ToString()));
+        var back = await browser.GetAsync("/auth/callback?code=c&state=" + Uri.EscapeDataString(state ?? query["state"].ToString()));
+        return back.Headers.Location!.OriginalString;
+    }
+
+    [EmulatorFact]
+    public async Task Browser_login_uses_the_telegram_id_and_signs_out()
+    {
+        await AddUser("1");
+        await AddUser("555"); // The "sub" value must not be taken for a user id.
+        var browser = Browser();
+        Assert.Contains("href=\"/auth/login?returnUrl=%2Fmembers\"", await browser.GetStringAsync("/open?ReturnUrl=%2Fmembers"));
+        Assert.Equal("/members", await LogIn(browser));
+        Assert.Contains("code_verifier=", login.TokenRequest);
+        Assert.Contains("data-user=\"1\"", await Html(browser, "/"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/auth/sign-out", null)).StatusCode);
+        Assert.Equal("/open", (await Submit(browser, "/", "/auth/sign-out")).Headers.Location!.OriginalString);
+        Assert.Equal("/open", (await browser.GetAsync("/")).Headers.Location!.AbsolutePath);
+        Assert.Equal("/", await LogIn(browser, "//evil.example"));
+    }
+
+    [EmulatorFact]
+    public async Task Browser_login_refuses_forged_tokens_and_outsiders()
+    {
+        await AddUser("1");
+        async Task Refused(string? state = null)
+        {
+            var browser = Browser();
+            Assert.Equal("/open?failed=true", await LogIn(browser, state: state));
+            Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/")).StatusCode);
+        }
+
+        await Refused(state: "made-up");
+        login.WrongKey = true;
+        await Refused();
+        login.WrongKey = false;
+        login.Audience = "another-bot";
+        await Refused();
+        login.Audience = "test-bot";
+        login.Claims.Remove("id");
+        await Refused();
+
+        login.Claims["id"] = 77;
+        var outsider = Browser();
+        await LogIn(outsider);
+        Assert.Equal("/not-member", (await outsider.GetAsync("/")).Headers.Location!.AbsolutePath);
     }
 }

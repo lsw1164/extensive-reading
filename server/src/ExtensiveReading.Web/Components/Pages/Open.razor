@@ -1,15 +1,23 @@
 @page "/open"
 @attribute [AllowAnonymous]
+@inject AppSettings Settings
 
 <PageTitle>독서 인증</PageTitle>
 <main class="wrap notice" id="open" data-return="@Target">
     <h1>여는 중이에요</h1>
     <p id="open-text">텔레그램 계정을 확인하고 있어요.</p>
+    @if (Settings.LoginSecret is not null)
+    {
+        <div id="login" hidden>
+            @if (Failed) { <p class="bad" role="alert">로그인하지 못했어요. 다시 시도해 주세요.</p> }
+            <a class="btn main" href="/auth/login?returnUrl=@Uri.EscapeDataString(Target)">텔레그램으로 로그인</a>
+        </div>
+    }
 </main>
 
 @code {
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private bool Failed { get; set; }
 
-    // Only paths inside this app, so the link cannot send anyone to another site.
-    private string Target => ReturnUrl is ['/', ..] and not ['/', '/' or '\\', ..] ? ReturnUrl : "/";
+    private string Target => TelegramLogin.SafePath(ReturnUrl);
 }
