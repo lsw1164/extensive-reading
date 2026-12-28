@@ -31,7 +31,10 @@ services.AddSingleton(sp => new ClubStore(
     sp.GetRequiredService<FirestoreDb>(), sp.GetRequiredService<AppSettings>().GroupChatId, sp.GetRequiredService<ClubRules>()));
 services.AddHttpClient<TelegramClient>();
 services.AddScoped<WeeklySettlementJob>();
+services.AddScoped<PaymentReports>();
 services.AddScoped<TelegramUpdateHandler>();
+
+if (preview && builder.Configuration["DEV_TELEGRAM"] == "1") services.AddHostedService<DevTelegramPolling>();
 
 services.AddDataProtection().SetApplicationName("extensive-reading");
 services.AddOptions<KeyManagementOptions>().Configure<FirestoreDb>((o, db) => o.XmlRepository = new FirestoreKeyRepository(db));
@@ -111,9 +114,9 @@ var actions = app.MapGroup("/actions").RequireAuthorization("member").AddEndpoin
     return await next(context);
 });
 
-actions.MapPost("/paid", async (Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+actions.MapPost("/paid", async (Viewer viewer, PaymentReports reports, CancellationToken ct) =>
 {
-    await store.ClaimPaidAsync(viewer.Member.UserId, clock.GetUtcNow(), ct);
+    await reports.ReportAsync(viewer.Member.UserId, ct);
     return Results.LocalRedirect("/?done=paid");
 });
 

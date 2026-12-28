@@ -48,7 +48,8 @@ public static class SettlementMessage
     {
         var fineId = LedgerEntry.FineId(week, r.UserId);
         var fine = ledger.Charges.FirstOrDefault(c => c.Id == fineId);
-        var older = ledger.Charges.Where(c => c.Id != fineId && c.Remaining > 0).ToList();
+        // Fines the member says they paid are left out, so nobody is reminded while waiting for the bank check.
+        var older = ledger.Charges.Where(c => c.Id != fineId && c.Status == ChargeStatus.Unpaid).ToList();
 
         var lines = new List<string>
         {
@@ -69,6 +70,7 @@ public static class SettlementMessage
             {
                 ChargeStatus.Paid => " (납부 완료)",
                 ChargeStatus.Waived => " (면책)",
+                ChargeStatus.AwaitingConfirmation => " (확인 대기)",
                 _ when fine.Remaining < fine.Amount => $" (남은 금액 {Won(fine.Remaining)})",
                 _ => ""
             });
@@ -81,7 +83,6 @@ public static class SettlementMessage
         }
 
         if (parts.Count > 0) lines.Add("  " + string.Join(" + ", parts));
-        if (ledger.AwaitingConfirmation > 0) lines.Add($"  ⏳ 확인 대기 {Won(ledger.AwaitingConfirmation)}");
         if (ledger.Unpaid > 0) lines.Add($"  👉 낼 돈 {Won(ledger.Unpaid)}");
         return string.Join("\n", lines);
     }

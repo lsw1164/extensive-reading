@@ -91,9 +91,9 @@ public sealed class WebTests : IDisposable
         var (method, body) = Assert.Single(telegram.Calls);
         Assert.Equal("sendMessage", method);
         Assert.Contains("👉 낼 돈 6,000원", (string)body["text"]!);
-        var row = body["reply_markup"]!["inline_keyboard"]![0]!.AsArray();
-        Assert.Equal("""{"text":"냈어요","callback_data":"paid"}""", row[0]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        Assert.Equal("https://t.me/test_bot/app", (string)row[1]!["url"]!);
+        var rows = body["reply_markup"]!["inline_keyboard"]!.AsArray();
+        Assert.Equal("""{"text":"벌금 납부 알리기","callback_data":"paid"}""", rows[0]![0]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.Equal("https://t.me/test_bot/app", (string)rows[1]![0]!["url"]!);
     }
 
     [EmulatorFact]
@@ -126,14 +126,41 @@ public sealed class WebTests : IDisposable
         foreach (var user in new long[] { 1, 1, 99 }) (await Press(user)).EnsureSuccessStatusCode();
         await Press(2, chat: -100888);
 
-        Assert.All(telegram.Calls, c => Assert.Equal("answerCallbackQuery", c.Method));
-        var answers = telegram.Calls.Select(c => (string)c.Body["text"]!).ToList();
+        Assert.Equal("📢 멤버1 님이 벌금 6,000원을 납부했다고 알렸어요.\n통장 확인 전이에요.",
+            (string)Assert.Single(telegram.Calls, c => c.Method == "sendMessage").Body["text"]!);
+        var answers = telegram.Calls.Where(c => c.Method == "answerCallbackQuery").Select(c => (string)c.Body["text"]!).ToList();
         Assert.Equal(3, answers.Count);
-        Assert.StartsWith("6,000원을 냈다고", answers[0]);
+        Assert.StartsWith("6,000원 납부했다고", answers[0]);
         Assert.Contains("이미 확인을 기다리고", answers[1]);
         Assert.Equal("낼 벌금이 없어요.", answers[2]);
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
         Assert.Equal(6000, (await Store.GetLedgerAsync("2")).Unpaid);
+    }
+
+    [EmulatorFact]
+    public async Task Paid_is_saved_even_when_the_popup_cannot_be_shown()
+    {
+        await AddUser("1");
+        await RunJob();
+        telegram.Down = true;
+        (await Press(1)).EnsureSuccessStatusCode();
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
+    }
+
+    [EmulatorFact]
+    public async Task Only_the_newly_reported_amount_is_announced()
+    {
+        await AddUser("1");
+        await RunJob("?week=2027-01-04");
+        await Press(1);
+        await RunJob();
+        Assert.Equal(12000, (await Store.GetLedgerAsync("1")).Outstanding);
+        telegram.Calls.Clear();
+
+        await Press(1);
+
+        Assert.Contains("벌금 6,000원을", (string)Assert.Single(telegram.Calls, c => c.Method == "sendMessage").Body["text"]!);
+        Assert.Equal(12000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
     }
 
     // Dashboard
@@ -206,8 +233,10 @@ public sealed class WebTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/actions/paid", new FormUrlEncodedContent([]))).StatusCode);
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Unpaid);
 
+        telegram.Calls.Clear();
         Assert.Equal("/?done=paid", (await Submit(browser, "/paid", "/actions/paid")).Headers.Location!.ToString());
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
+        Assert.Contains("멤버1 님이 벌금 6,000원을", (string)Assert.Single(telegram.Calls).Body["text"]!);
         Assert.Contains("확인 대기", await Html(browser, "/?done=paid"));
     }
 

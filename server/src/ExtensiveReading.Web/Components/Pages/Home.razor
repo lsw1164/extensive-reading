@@ -34,7 +34,7 @@
             </p>
             @if (ledger.Unpaid > 0)
             {
-                <a class="btn pay" href="/paid">냈어요</a>
+                <a class="btn pay" href="/paid">벌금 납부 알리기</a>
             }
         }
         else
@@ -205,7 +205,7 @@
 
     private string? DoneText => Done switch
     {
-        "paid" => "냈다고 표시했어요. 통장에서 입금이 확인되면 납부 완료로 바뀌어요.",
+        "paid" => "납부했다고 알렸어요. 통장에서 확인되면 납부 완료로 바뀌어요.",
         "rest" => "휴독을 신청했어요.",
         "rest-cancelled" => "휴독 신청을 취소했어요.",
         _ => null

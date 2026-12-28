@@ -2,7 +2,7 @@
 @inject ClubStore Store
 @inject Viewer Viewer
 
-<PageTitle>냈어요</PageTitle>
+<PageTitle>벌금 납부 알리기</PageTitle>
 @if (ledger is null)
 {
     return; // Blazor renders once before the data arrives.
@@ -15,18 +15,18 @@
     }
     else
     {
-        <h1 class="ask">@SettlementMessage.Won(ledger.Outstanding)을 입금하셨나요?</h1>
+        <h1 class="ask">@SettlementMessage.Won(ledger.Unpaid)을 입금하셨나요?</h1>
         <ul>
-            @foreach (var c in ledger.Charges.Where(c => c.Remaining > 0))
+            @foreach (var c in ledger.Charges.Where(c => c.Status == ChargeStatus.Unpaid))
             {
                 <li><div>@Home.ChargeName(c)</div>@SettlementMessage.Won(c.Remaining)</li>
             }
         </ul>
-        <p class="small mute">통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>
+        <p class="small mute">알리면 그룹에 이름과 금액이 올라갑니다. 통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>
         <form method="post" action="/actions/paid" class="act">
             <AntiforgeryToken />
             <a class="btn" href="/">아니요</a>
-            <button class="main">네, 냈어요</button>
+            <button class="main">네, 알리기</button>
         </form>
     }
 </main>

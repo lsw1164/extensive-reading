@@ -4,7 +4,7 @@
 
 - `src/ExtensiveReading.Core`: 날짜와 주차, 집계, 휴독권, 정산, 벌금 장부. 외부 의존이 없다.
 - `src/ExtensiveReading.Data`: Firestore 저장. 기존 `users`, `cert_events`는 읽기만 한다.
-- `src/ExtensiveReading.Web`: 주간 정산 실행, 그룹 메시지, "냈어요" 버튼 처리, 멤버 대시보드(텔레그램 미니 앱)
+- `src/ExtensiveReading.Web`: 주간 정산 실행, 그룹 메시지, "벌금 납부 알리기" 버튼 처리, 멤버 대시보드(텔레그램 미니 앱)
 - `tests/ExtensiveReading.Tests`: `Fixtures/typescript-parity.json`은 기존 TypeScript 코드를 실행해 만든 비교용 데이터다.
 
 ## 내 컴퓨터에서 보기
@@ -13,7 +13,7 @@
 ./dev.sh        # http://localhost:5227/dev 에서 샘플 멤버를 골라 본다
 ```
 
-Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
+Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. `./dev.sh --telegram`으로 켜면 `.env.local`에 적은 dev 봇의 "벌금 납부 알리기" 버튼을 받아 처리한다. 운영 봇의 토큰을 넣지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
 
 ## 설정
 
@@ -31,7 +31,7 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 ## 주소
 
 - `POST /jobs/weekly-settlement`: 지난주를 정산하고 그룹에 올린다. `?week=2027-01-11`로 놓친 주차를 지정할 수 있다. 여러 번 실행해도 벌금과 메시지는 한 번만 생긴다.
-- `POST /telegram/webhook`: "냈어요" 버튼을 처리한다. 인증 사진과 멤버 등록은 아직 기존 Firebase 함수가 한다.
+- `POST /telegram/webhook`: "벌금 납부 알리기" 버튼을 처리한다. 인증 사진과 멤버 등록은 아직 기존 Firebase 함수가 한다.
 - `POST /auth/telegram`: 텔레그램이 서명한 사용자 정보를 확인하고 로그인시킨다.
 - `/`, `/members`, `/paid`, `/rest/{id}`: 대시보드 화면. 그룹의 활성 멤버만 볼 수 있고 요청마다 확인한다.
 - `GET /health`

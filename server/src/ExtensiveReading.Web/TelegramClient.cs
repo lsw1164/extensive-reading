@@ -12,11 +12,12 @@ public sealed record InlineButton(
 /// <summary>The bot token is part of the address, so requests are never logged with their URL.</summary>
 public sealed class TelegramClient(HttpClient http, AppSettings settings)
 {
+    /// <param name="buttons">One per row, so long labels are not cut off on phones.</param>
     public async Task SendToGroupAsync(string text, IReadOnlyList<InlineButton>? buttons, CancellationToken ct)
     {
         object Body(string chatId) => buttons is null
             ? new { chat_id = chatId, text }
-            : new { chat_id = chatId, text, reply_markup = new { inline_keyboard = new[] { buttons } } };
+            : new { chat_id = chatId, text, reply_markup = new { inline_keyboard = buttons.Select(b => new[] { b }) } };
 
         var reply = await CallAsync("sendMessage", Body(settings.GroupChatId), ct);
         if (!reply.Ok && reply.Parameters?.MigrateToChatId is { } newId)

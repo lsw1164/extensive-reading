@@ -140,12 +140,14 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         db.RunTransactionAsync(async tx =>
         {
             var ledger = await ReadLedgerAsync(tx, userId);
+            var newlyClaimed = ledger.Unpaid;
+            if (newlyClaimed == 0) return 0;
             var owed = ledger.Charges.Where(c => c.Remaining > 0).ToList();
             tx.Set(Claims.Document(userId), new Dictionary<string, object>
             {
                 ["user_id"] = userId, ["charge_ids"] = owed.Select(c => c.Id).ToList(), ["claimed_at"] = now
             });
-            return owed.Sum(c => c.Remaining);
+            return newlyClaimed;
         }, cancellationToken: ct);
 
     // Rest passes

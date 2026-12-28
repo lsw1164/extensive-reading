@@ -18,23 +18,34 @@ public sealed record CallbackMessage([property: JsonPropertyName("chat")] Telegr
 
 public sealed record TelegramChat([property: JsonPropertyName("id")] long Id);
 
-public sealed class TelegramUpdateHandler(ClubStore store, TelegramClient telegram, AppSettings settings, TimeProvider clock)
+public sealed class TelegramUpdateHandler(ClubStore store, PaymentReports reports, TelegramClient telegram, AppSettings settings, ILogger<TelegramUpdateHandler> log)
 {
     public async Task HandleAsync(TelegramUpdate update, CancellationToken ct)
     {
         if (update.CallbackQuery is not { Data: SettlementMessage.PaidCallback, Message: { } message } query) return;
         if (!ChatId.Variants(settings.GroupChatId).Contains(message.Chat.Id.ToString())) return;
 
-        await telegram.AnswerButtonAsync(query.Id, await ClaimAsync(query.From.Id.ToString(), ct), ct);
+        var answer = await ClaimAsync(query.From.Id.ToString(), ct);
+        try
+        {
+            await telegram.AnswerButtonAsync(query.Id, answer, ct);
+        }
+        catch (HttpRequestException e)
+        {
+            // The claim is saved and only the popup is lost. Failing here would make Telegram send the same press again and again.
+            log.LogWarning("Could not answer a button press: {Status}", e.StatusCode?.ToString() ?? "refused by Telegram");
+        }
     }
 
     private async Task<string> ClaimAsync(string userId, CancellationToken ct)
     {
-        var before = await store.GetLedgerAsync(userId, ct);
-        if (before.Outstanding == 0) return "낼 벌금이 없어요.";
-        if (before.Unpaid == 0) return $"{SettlementMessage.Won(before.Outstanding)}은 이미 확인을 기다리고 있어요.";
+        var reported = await reports.ReportAsync(userId, ct);
+        if (reported == 0)
+        {
+            var waiting = (await store.GetLedgerAsync(userId, ct)).AwaitingConfirmation;
+            return waiting == 0 ? "낼 벌금이 없어요." : $"{SettlementMessage.Won(waiting)}은 이미 확인을 기다리고 있어요.";
+        }
 
-        var claimed = await store.ClaimPaidAsync(userId, clock.GetUtcNow(), ct);
-        return $"{SettlementMessage.Won(claimed)}을 냈다고 표시했어요. 통장에서 입금이 확인되면 납부 완료로 바뀌어요.";
+        return $"{SettlementMessage.Won(reported)} 납부했다고 알렸어요. 통장에서 확인되면 납부 완료로 바뀌어요.";
     }
 }

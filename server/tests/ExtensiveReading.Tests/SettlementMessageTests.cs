@@ -37,8 +37,6 @@ public class SettlementMessageTests
             이OO  인증 4회 ✅
 
             최OO  인증 3회 ✅
-              밀린 벌금 4,000원 (1주)
-              ⏳ 확인 대기 4,000원
 
             김OO  인증 2회
               이번 벌금 2,000원
@@ -50,6 +48,16 @@ public class SettlementMessageTests
 
             정OO  휴독 중 (~02-01)
             """, Assert.Single(SettlementMessage.Build(results, ledgers, [pass], Rules)));
+    }
+
+    [Fact]
+    public void Reported_fines_are_not_called_overdue_but_newer_ones_are()
+    {
+        var ledger = MemberLedger.Build("1",
+            [Fine("1", "2026-12-14", 6000), Fine("1", "2026-12-21", 4000), Fine("1", "2027-01-04", 2000)], ["fine_2026-12-14_1"]);
+        var text = SettlementMessage.Build(new Settlement(Week, Now, [new("1", "김OO", 2, WeekOutcome.Fined, 2000)]),
+            new Dictionary<string, MemberLedger> { ["1"] = ledger }, [], Rules)[0];
+        Assert.EndsWith("김OO  인증 2회\n  이번 벌금 2,000원 + 밀린 벌금 4,000원 (1주)\n  👉 낼 돈 6,000원", text);
     }
 
     [Fact]

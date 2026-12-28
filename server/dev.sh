@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the app on this computer with sample data: http://localhost:5227/dev
-# Nothing here reaches the real database or Telegram.
+# Nothing here reaches the real database. Telegram is used only with --telegram,
+# which answers button presses for the dev bot in .env.local.
 set -euo pipefail
 cd "$(dirname "$0")"
 port=8085
@@ -17,7 +18,14 @@ stop() {
   kill "$gcloud_pid" 2>/dev/null || true
 }
 trap stop EXIT
+export TELEGRAM_GROUP_CHAT_ID=-100777 TELEGRAM_BOT_TOKEN=local
+if [ "${1:-}" = "--telegram" ]; then
+  set -a
+  . ./.env.local
+  set +a
+  export DEV_TELEGRAM=1
+fi
 echo "Open http://localhost:5227/dev"
-FIRESTORE_EMULATOR_HOST="127.0.0.1:$port" GOOGLE_CLOUD_PROJECT=demo-reading TELEGRAM_GROUP_CHAT_ID=-100777 \
-  TELEGRAM_BOT_TOKEN=local TELEGRAM_WEBHOOK_SECRET_TOKEN=local JOB_TOKEN=local \
+FIRESTORE_EMULATOR_HOST="127.0.0.1:$port" GOOGLE_CLOUD_PROJECT=demo-reading \
+  TELEGRAM_WEBHOOK_SECRET_TOKEN=local JOB_TOKEN=local \
   dotnet run --project src/ExtensiveReading.Web --launch-profile http

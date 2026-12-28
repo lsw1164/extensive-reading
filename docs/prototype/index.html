@@ -105,7 +105,7 @@ const chat=()=>{const w=add(CUR,-7);return`<div class="chat"><div class="wrap"><
  if(x.z&&!all)return`<li><b>${esc(m.tg)}</b>휴독 중 (~${md(x.z.e)})</li>`;
  let t=x.left?`이번 벌금 ${won(x.left)}`:x.fine?'이번 벌금 처리 완료':'';if(os)t+=(t?' + ':'')+`밀린 벌금 ${won(os)} (${old.length}주)`;
  return`<li><b>${esc(m.tg)} <span class="mute">인증 ${x.n}회</span></b>${t||'목표 달성'}${all?`<b class="${all-pd?'bad':'mute'}">${all-pd?'낼 돈 '+won(all-pd):''}${pd?(all-pd?' · ':'')+'확인 대기 '+won(pd):''}</b>`:''}</li>`}).join('')}</ul><div class="small mute" style="margin-top:10px">입금 확인: ${md(S.upto)}까지 반영</div></div>
- <div class="kb"><button data-a="paid">냈어요</button><button data-a="mine">내 내역 보기</button></div></div></div>`};
+ <div class="kb"><button data-a="paid">벌금 납부 알리기</button><button data-a="mine">내 내역 보기</button></div></div></div>`};
 
 const cal=(m,priv)=>{const [y,mo]=S.month.split('-').map(Number),first=S.month+'-01',dow=(new Date(ms(first)).getUTCDay()+6)%7,next=new Date(Date.UTC(y,mo,1)).toISOString().slice(0,10),L=led(m);let h='';
  for(let w=add(first,-dow);w<next;w=add(w,7)){for(let i=0;i<7;i++){const d=add(w,i),o=d.slice(0,7)!==S.month?'out':'',n=d===TODAY?'now':'';h+=m.c.includes(d)?`<div class="${o} ${n}"><span class="st" role="img" aria-label="${md(d)} 인증함">${+d.slice(8)}</span></div>`:`<div class="${o} ${n}">${+d.slice(8)}</div>`}
@@ -121,7 +121,7 @@ const passRow=p=>{const st=!p.start?'':p.start>CUR?'예정':pEnd(p)>CUR?'사용 
 const person=()=>{const m=get(S.who),me=m.id===ME,un=owe(m,'미납'),pd=owe(m,'확인 대기'),priv=me||S.op,z=rest(m,CUR),n=cnt(m,CUR);
  const wk=z?`휴독 중 (~${md(z.e)} 새벽 2시)`:`이번 주 ${n}/3회${n>=3?', 목표 달성':''}`;
  return`<header class="top"><div class="wrap"><div class="row"><button class="who" data-a="pick">${esc(m.tg)}${me?' (나)':''} ▼</button>${me?'':'<button class="who" data-a="mine">내 화면으로</button>'}</div>
- ${priv?`<h1>${un?'낼 돈 '+won(un):pd?'확인 대기':'밀린 벌금 없음'}</h1><p>${wk}${pd?` · 확인 대기 ${won(pd)}`:''}</p>${me&&un?'<button class="pay" data-a="paid">냈어요</button>':''}`:`<h1>${z?'휴독 중':n+'/3회'}</h1><p>${z?wk:'이번 주 인증'}</p>`}</div></header>
+ ${priv?`<h1>${un?'낼 돈 '+won(un):pd?'확인 대기':'밀린 벌금 없음'}</h1><p>${wk}${pd?` · 확인 대기 ${won(pd)}`:''}</p>${me&&un?'<button class="pay" data-a="paid">벌금 납부 알리기</button>':''}`:`<h1>${z?'휴독 중':n+'/3회'}</h1><p>${z?wk:'이번 주 인증'}</p>`}</div></header>
  <div class="wrap end">${cal(m,priv)}${me?`<h2>내 휴독권</h2><ul>${m.p.map(passRow).join('')}</ul>`:''}</div>`};
 
 const opt=(sel,x)=>S.m.map(m=>`<option value="${m.id}" ${m.id===sel?'selected':''}>${esc(m.tg)}${m.real?` (${esc(m.real)})`:''}</option>`).join('')+(x||'');
@@ -142,7 +142,7 @@ const A={
  tab:v=>{S.tab=v},seg:v=>{S.seg=v},mine:()=>{S.scr='app';S.tab='me';S.who=ME;S.month='2027-01';scrollTo(0,0)},
  mon:v=>{const [y,m]=S.month.split('-').map(Number);S.month=new Date(Date.UTC(y,m-1+ +v,1)).toISOString().slice(0,7)},
  x:()=>shut(),
- paid:()=>{const r=led(get(ME)).filter(r=>r.s==='미납');if(!r.length)return toast(owe(get(ME))?'이미 확인을 기다리고 있습니다':'낼 벌금이 없습니다');open(`<h2>${won(r.reduce((a,x)=>a+x.left,0))}을 입금하셨나요?</h2><ul>${r.map(x=>`<li><div>${md(x.w)} ~ ${md(add(x.w,7))}</div>${won(x.left)}</li>`).join('')}</ul><p class="small mute">통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>${btns('paid2','네, 냈어요')}`)},
+ paid:()=>{const r=led(get(ME)).filter(r=>r.s==='미납');if(!r.length)return toast(owe(get(ME))?'이미 확인을 기다리고 있습니다':'낼 벌금이 없습니다');open(`<h2>${won(r.reduce((a,x)=>a+x.left,0))}을 입금하셨나요?</h2><ul>${r.map(x=>`<li><div>${md(x.w)} ~ ${md(add(x.w,7))}</div>${won(x.left)}</li>`).join('')}</ul><p class="small mute">통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>${btns('paid2','네, 알리기')}`)},
  paid2:()=>{const m=get(ME);m.pend.push(...led(m).filter(r=>r.s==='미납').map(r=>r.w));shut();toast('확인 대기로 바꿨습니다')},
  pick:()=>open(`<h2>누구의 캘린더를 볼까요?</h2><ul>${S.m.map(m=>{const z=rest(m,CUR);return`<li><div><b>${esc(m.tg)}${m.id===ME?' (나)':''}</b><span class="small mute">${z?`휴독 중 (~${md(z.e)})`:`이번 주 ${cnt(m,CUR)}/3회`}</span></div><button data-a="who" data-v="${m.id}" aria-label="${esc(m.tg)} 캘린더 보기">보기</button></li>`}).join('')}</ul><div class="act"><button data-a="x">닫기</button></div>`),
  who:v=>{S.who=v;shut();scrollTo(0,0)},
