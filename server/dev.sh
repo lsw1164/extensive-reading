@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the app on this computer with sample data: http://localhost:5227/dev
 # Nothing here reaches the real database. Telegram is used only with --telegram,
-# which answers button presses for the dev bot in user-secrets (see README.md).
+# which posts notices to the dev group in user-secrets (see README.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 port=8085 # Also in launchSettings.json.

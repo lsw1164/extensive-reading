@@ -4,10 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace ExtensiveReading.Web;
 
-public sealed record InlineButton(
-    [property: JsonPropertyName("text")] string Text,
-    [property: JsonPropertyName("callback_data"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CallbackData = null,
-    [property: JsonPropertyName("url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
+public sealed record InlineButton([property: JsonPropertyName("text")] string Text, [property: JsonPropertyName("url")] string Url);
 
 /// <summary>The bot token is part of the address, so requests are never logged with their URL.</summary>
 public sealed class TelegramClient(HttpClient http, AppSettings settings)
@@ -33,11 +30,6 @@ public sealed class TelegramClient(HttpClient http, AppSettings settings)
 
         reply.ThrowIfFailed("sendMessage");
     }
-
-    /// <summary>Shows a popup only to the person who pressed the button. Telegram allows 200 characters.</summary>
-    public async Task AnswerButtonAsync(string callbackId, string text, CancellationToken ct) =>
-        (await CallAsync("answerCallbackQuery", new { callback_query_id = callbackId, text, show_alert = true }, ct))
-            .ThrowIfFailed("answerCallbackQuery");
 
     private async Task<Reply> CallAsync(string method, object body, CancellationToken ct)
     {

@@ -20,8 +20,8 @@ public sealed class WeeklySettlementJob(
         var messages = SettlementMessage.Build(
             settlement, ledgers.ToDictionary(l => l.UserId), await store.ListAllPassesAsync(ct), rules, (await bank.GetStateAsync(ct))?.Through);
 
-        var buttons = new List<InlineButton> { new("벌금 납부 알리기", CallbackData: SettlementMessage.PaidCallback) };
-        if (settings.DashboardUrl is { } url) buttons.Add(new InlineButton("내 내역 보기", Url: url));
+        InlineButton[]? buttons = settings.DashboardUrl is { } url
+            ? [new("벌금 납부 알리기", $"{url.Split('?')[0]}?startapp={AppSettings.PaidStart}"), new("내 내역 보기", url)] : null;
 
         for (var i = 0; i < messages.Count; i++)
         {

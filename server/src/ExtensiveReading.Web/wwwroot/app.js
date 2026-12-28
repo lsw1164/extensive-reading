@@ -27,6 +27,6 @@
     // Someone may switch Telegram accounts on the same phone while the old sign-in is still remembered.
     const user = app?.initDataUnsafe?.user?.id;
     const signedIn = document.body.dataset.user;
-    if (user && signedIn && String(user) !== signedIn) location.replace("/open");
+    if (user && signedIn && String(user) !== signedIn) location.replace("/open?ReturnUrl=" + encodeURIComponent(location.pathname + location.search));
   }
 }

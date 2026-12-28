@@ -114,14 +114,15 @@ public sealed class WebTests : IDisposable
 
     private Task<HttpResponseMessage> RunJob(string query = "", string token = "job") => Post("/jobs/weekly-settlement" + query, "Authorization", "Bearer " + token);
 
-    private Task<HttpResponseMessage> Press(long user, long chat = -100777, string secret = "hook") => Post("/telegram/webhook", "X-Telegram-Bot-Api-Secret-Token", secret,
-        new { update_id = 1, callback_query = new { id = "cb", from = new { id = user }, data = "paid", message = new { chat = new { id = chat } } } });
+    /// <summary>Reports the fines as paid on the page the group button opens.</summary>
+    private async Task Press(long user) =>
+        Assert.Equal("/?done=paid", (await Submit(await SignIn(user.ToString()), "/", "/actions/paid")).Headers.Location!.ToString());
 
     [EmulatorFact]
     public async Task Wrong_secrets_are_refused()
     {
         Assert.Equal(HttpStatusCode.Unauthorized, (await RunJob(token: "wrong")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Press(1, secret: "wrong")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("/telegram/webhook", "X-Telegram-Bot-Api-Secret-Token", "wrong")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().PostAsJsonAsync("/jobs/weekly-settlement", new { })).StatusCode);
         Assert.Empty(telegram.Calls);
     }
@@ -137,7 +138,8 @@ public sealed class WebTests : IDisposable
         Assert.Equal("sendMessage", method);
         Assert.Contains("👉 낼 돈 6,000원", (string)body["text"]!);
         var rows = body["reply_markup"]!["inline_keyboard"]!.AsArray();
-        Assert.Equal("""{"text":"벌금 납부 알리기","callback_data":"paid"}""", rows[0]![0]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.Equal("벌금 납부 알리기", (string)rows[0]![0]!["text"]!);
+        Assert.Equal("https://t.me/test_bot/app?startapp=paid", (string)rows[0]![0]!["url"]!);
         Assert.Equal("https://t.me/test_bot/app", (string)rows[1]![0]!["url"]!);
     }
 
@@ -161,34 +163,36 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
-    public async Task Paid_button_marks_only_the_person_who_pressed_it()
+    public async Task Group_button_opens_the_page_that_asks_first()
     {
         await AddUser("1");
         await AddUser("2");
         await RunJob();
         telegram.Calls.Clear();
 
-        foreach (var user in new long[] { 1, 1, 99 }) (await Press(user)).EnsureSuccessStatusCode();
-        await Press(2, chat: -100888);
+        const string opened = "/?tgWebAppStartParam=paid";
+        Assert.Equal("/paid", (await Browser().GetAsync(opened)).Headers.Location!.ToString());
+        Assert.Equal("?ReturnUrl=%2Fpaid", (await Browser().GetAsync("/paid")).Headers.Location!.Query);
+        var browser = await SignIn("1");
+        Assert.Equal("/paid", (await browser.GetAsync(opened)).Headers.Location!.ToString());
+        Assert.Contains("6,000원을 입금하셨나요?", await Html(browser, "/paid"));
+        Assert.Empty(telegram.Calls); // Opening it reports nothing.
 
-        Assert.Equal("📢 멤버1 님이 벌금 6,000원을 납부했다고 알렸어요.\n통장 확인 전이에요.",
-            (string)Assert.Single(telegram.Calls, c => c.Method == "sendMessage").Body["text"]!);
-        var answers = telegram.Calls.Where(c => c.Method == "answerCallbackQuery").Select(c => (string)c.Body["text"]!).ToList();
-        Assert.Equal(3, answers.Count);
-        Assert.StartsWith("6,000원 납부했다고", answers[0]);
-        Assert.Contains("이미 확인을 기다리고", answers[1]);
-        Assert.Equal("낼 벌금이 없어요.", answers[2]);
+        await Press(1);
+        await Press(1);
+        Assert.Equal("📢 멤버1 님이 벌금 6,000원을 납부했다고 알렸어요.\n통장 확인 전이에요.", Assert.Single(Notices));
+        Assert.Contains("이미 알렸어요", await Html(browser, "/paid"));
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
         Assert.Equal(6000, (await Store.GetLedgerAsync("2")).Unpaid);
     }
 
     [EmulatorFact]
-    public async Task Paid_is_saved_even_when_the_popup_cannot_be_shown()
+    public async Task Paid_is_saved_even_when_the_group_cannot_be_told()
     {
         await AddUser("1");
         await RunJob();
         telegram.Down = true;
-        (await Press(1)).EnsureSuccessStatusCode();
+        await Press(1);
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
     }
 

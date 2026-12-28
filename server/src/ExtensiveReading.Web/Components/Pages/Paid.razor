@@ -10,7 +10,15 @@
 <main class="wrap end">
     @if (ledger.Unpaid == 0)
     {
-        <h1 class="ask">낼 벌금이 없어요</h1>
+        @if (ledger.AwaitingConfirmation > 0)
+        {
+            <h1 class="ask">이미 알렸어요</h1>
+            <p>@SettlementMessage.Won(ledger.AwaitingConfirmation)이 통장 확인을 기다리고 있어요.</p>
+        }
+        else
+        {
+            <h1 class="ask">낼 벌금이 없어요</h1>
+        }
         <a class="btn" href="/">돌아가기</a>
     }
     else

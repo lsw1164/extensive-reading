@@ -4,6 +4,9 @@ namespace ExtensiveReading.Web;
 public sealed record AppSettings(
     string ProjectId, string GroupChatId, string BotToken, string WebhookSecret, string JobToken, string? DashboardUrl)
 {
+    /// <summary>Put in a Mini App link to open the payment report page.</summary>
+    public const string PaidStart = "paid";
+
     /// <summary>Operators who cannot be removed on screen. The first one has to come from here.</summary>
     public IReadOnlySet<string> OperatorIds { get; init; } = new HashSet<string>();
 

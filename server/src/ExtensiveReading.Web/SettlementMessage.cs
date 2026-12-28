@@ -5,8 +5,6 @@ namespace ExtensiveReading.Web;
 
 public static class SettlementMessage
 {
-    public const string PaidCallback = "paid";
-
     /// <summary>Telegram refuses longer messages.</summary>
     private const int MaxLength = 4096;
 

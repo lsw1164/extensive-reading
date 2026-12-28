@@ -3,8 +3,8 @@
 기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. `extensive-reading-dev`에 배포했고 운영 프로젝트에는 아직 배포하지 않았다.
 
 - `src/ExtensiveReading.Core`: 날짜와 주차, 집계, 휴독권, 정산, 벌금 장부. 외부 의존이 없다.
-- `src/ExtensiveReading.Data`: Firestore 저장. 기존 `users`, `cert_events`는 읽기만 한다.
-- `src/ExtensiveReading.Web`: 주간 정산 실행, 그룹 메시지, "벌금 납부 알리기" 버튼 처리, 멤버 대시보드(텔레그램 미니 앱)
+- `src/ExtensiveReading.Data`: Firestore 저장. `users`와 `cert_events`는 기존 TypeScript 코드와 형식이 같다.
+- `src/ExtensiveReading.Web`: 주간 정산 실행, 그룹 메시지, 인증 사진 처리, 멤버 대시보드(텔레그램 미니 앱)
 - `tests/ExtensiveReading.Tests`: `Fixtures/typescript-parity.json`은 기존 TypeScript 코드를 실행해 만든 비교용 데이터다.
 
 ## 내 컴퓨터에서 보기
@@ -13,7 +13,7 @@
 ./dev.sh        # http://localhost:5227/dev 에서 샘플 멤버를 골라 본다
 ```
 
-Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. `./dev.sh --telegram`으로 켜면 user-secrets에 넣은 dev 봇의 "벌금 납부 알리기" 버튼을 받아 처리하고, 화면에서 한 납부 확인과 휴독 신청도 dev 그룹에 올린다. 샘플 멤버 "책읽는곰"이 운영자다. 운영 봇의 토큰을 넣지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
+Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. `./dev.sh --telegram`으로 켜면 화면에서 한 납부 알림, 납부 확인, 휴독 신청을 user-secrets에 넣은 dev 그룹에 올린다. 샘플 멤버 "책읽는곰"이 운영자다. 운영 봇의 토큰을 넣지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
 
 ## 설정
 
@@ -44,7 +44,7 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 ## 주소
 
 - `POST /jobs/weekly-settlement`: 지난주를 정산하고 그룹에 올린다. `?week=2027-01-11`로 놓친 주차를 지정할 수 있다. 여러 번 실행해도 벌금과 메시지는 한 번만 생긴다.
-- `POST /telegram/webhook`: "벌금 납부 알리기" 버튼과 인증 사진을 처리한다. 사진을 저장하면 며칠 인증인지 답장한다. 텔레그램 웹훅의 `allowed_updates`에 `callback_query`와 `message`가 있어야 한다. 운영 봇은 아직 기존 Firebase 함수가 처리한다.
+- `POST /telegram/webhook`: 인증 사진을 처리한다. 사진을 저장하면 며칠 인증인지 답장한다. 텔레그램 웹훅의 `allowed_updates`에 `message`가 있어야 한다. 운영 봇은 아직 기존 Firebase 함수가 처리한다.
 - `POST /auth/telegram`: 텔레그램이 서명한 사용자 정보를 확인하고 로그인시킨다.
 - `/`, `/members`, `/paid`, `/rest/{id}`: 대시보드 화면. 그룹의 활성 멤버만 볼 수 있고 요청마다 확인한다.
 - `/ops`, `/ops/members`, `/ops/member/{id}`, `/ops/rest`, `/ops/bank`(거래내역 올리기와 입금 분류): 운영자 화면. 운영자인지 요청마다 확인한다.

@@ -20,8 +20,7 @@
       "applicationUrl": "http://localhost:5227",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8085",
-        "DEV_TELEGRAM": "1"
+        "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8085"
       }
     }
   }
