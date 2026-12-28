@@ -71,7 +71,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 var real = form["real"].ToString().Trim();
                 var payers = form["payers"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
                 await store.SetNamesAsync(member.Id, real.Length > 0 ? real : null, payers, by, now, ct);
-                var found = await bank.MatchAsync(settings.OperatorIds, now, ct);
+                var found = await bank.MatchAsync(now, ct);
                 await notices.SendPaymentsAsync(found, ct);
                 return found.Count == 0 ? "이름을 저장했어요." : $"이름을 저장하고, 기다리던 입금 {found.Count}건을 납부로 처리했어요. 그룹에도 알렸어요.";
             }
@@ -143,7 +143,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
 
         async Task<string> MatchAsync()
         {
-            var found = await bank.MatchAsync(settings.OperatorIds, now, ct);
+            var found = await bank.MatchAsync(now, ct);
             await notices.SendPaymentsAsync(found, ct);
             return found.Count == 0 ? "" : $" {found.Count}건을 벌금 납부로 처리하고 그룹에 알렸어요.";
         }

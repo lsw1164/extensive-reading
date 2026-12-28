@@ -77,13 +77,11 @@ public sealed class BankStore(FirestoreDb db, ClubStore club)
     }
 
     /// <summary>Books every waiting deposit whose sender and amount are clear. Returns only new payments, not ones an operator had already confirmed.</summary>
-    /// <param name="operatorIds">Operators named in the settings, besides those saved in the database.</param>
-    public async Task<IReadOnlyList<BankMatch>> MatchAsync(IEnumerable<string> operatorIds, DateTimeOffset now, CancellationToken ct = default)
+    public async Task<IReadOnlyList<BankMatch>> MatchAsync(DateTimeOffset now, CancellationToken ct = default)
     {
         var waiting = (await ListAsync(BankStatus.Review, ct)).Where(t => !t.Hold).OrderBy(t => t.At).ToList();
         if (waiting.Count == 0) return [];
         var accounts = await club.ListAccountsAsync(ct);
-        var operators = (await db.Collection(DbPaths.Operators).GetSnapshotAsync(ct)).Documents.Select(d => d.Id).Concat(operatorIds).ToHashSet();
 
         var matches = new List<BankMatch>();
         foreach (var t in waiting)
@@ -93,7 +91,7 @@ public sealed class BankStore(FirestoreDb db, ClubStore club)
             {
                 0 => "등록된 이름이 없어요.",
                 > 1 => "같은 이름으로 등록된 멤버가 여러 명이에요.",
-                _ => operators.Contains(owners[0].Id) ? "운영자가 보낸 돈이에요. 벌금인지 확인해 주세요." : null
+                _ => null
             };
             if (problem is null)
             {

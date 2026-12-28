@@ -564,7 +564,7 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
-    public async Task Money_from_before_the_opening_balance_or_from_operators_waits()
+    public async Task Money_from_before_the_opening_balance_waits_but_operators_pay_like_anyone()
     {
         var op = await BankReady();
         await Do(op, "opening", "1", ("amount", "4000"));
@@ -573,8 +573,8 @@ public sealed class WebTests : IDisposable
         var page = await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00",
             Deposit("2027.01.12 10:00:00", "2,000", "2,000", "김하늘"), Deposit("2027.01.13 10:00:00", "2,000", "4,000", "운영자")));
         Assert.Contains("시작 미납액을 등록하기 전", page);
-        Assert.Contains("운영자가 보낸 돈", page);
-        Assert.DoesNotContain(Notices, n => n.StartsWith('✅'));
+        Assert.Equal("✅ 멤버9 님의 벌금 2,000원 납부가 확인됐어요.", Assert.Single(Notices, n => n.StartsWith('✅')));
+        Assert.Equal(4000, (await Store.GetLedgerAsync("9")).Outstanding);
     }
 
     [EmulatorFact]
