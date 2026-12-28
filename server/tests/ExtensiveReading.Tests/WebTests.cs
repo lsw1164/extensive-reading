@@ -772,4 +772,20 @@ public sealed class WebTests : IDisposable
             Assert.Contains("나감", html);
         }
     }
+
+    [EmulatorFact]
+    public async Task Waiving_a_paid_week_moves_the_money_to_the_next_fine()
+    {
+        await AddUser("1");
+        await RunJob("?week=2027-01-04");
+        await RunJob();
+        var op = await Operator();
+        await Do(op, "pay", "1", ("payment", Guid.NewGuid().ToString()), ("amount", "6000"));
+        Assert.Contains("(납부됨)", await Html(op, "/ops/member/1"));
+        Assert.Contains("6,000원을 면책", await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", ""), ("reason", "휴독")));
+        var ledger = await Store.GetLedgerAsync("1");
+        Assert.Equal([ChargeStatus.Waived, ChargeStatus.Paid], ledger.Charges.Select(c => c.Status));
+        Assert.Equal((0L, 0L), (ledger.Outstanding, ledger.Credit));
+        Assert.Contains("그 주의 벌금 이하", await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", "2000"), ("reason", "휴독")));
+    }
 }

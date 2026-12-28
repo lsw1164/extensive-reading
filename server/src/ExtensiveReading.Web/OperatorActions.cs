@@ -52,7 +52,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 var charge = form["charge"].ToString();
                 var ledger = await store.GetLedgerAsync(member.Id, ct);
                 var amount = form["amount"].ToString() is { Length: > 0 } part ? Amount(part)
-                    : ledger.Charges.FirstOrDefault(c => c.Id == charge)?.Remaining ?? 0;
+                    : ledger.Charges.FirstOrDefault(c => c.Id == charge)?.Waivable ?? 0;
                 await store.WaiveAsync(member.Id, charge, amount, form["reason"].ToString(), by, now, ct);
                 return $"{SettlementMessage.Won(amount)}을 면책했어요.";
             }

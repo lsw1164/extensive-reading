@@ -53,6 +53,9 @@ public enum ChargeStatus { Unpaid, AwaitingConfirmation, Paid, Waived }
 public sealed record Charge(string Id, CertWeek? Week, long Amount, long Waived, long Paid, ChargeStatus Status)
 {
     public long Remaining => Amount - Waived - Paid;
+
+    /// <summary>Money already counted against this charge does not stop a waiver: it moves on to the next charge.</summary>
+    public long Waivable => Amount - Waived;
 }
 
 /// <summary>A member's fines with waivers and payments applied. Payments cover the oldest charge first.</summary>
@@ -93,12 +96,12 @@ public sealed record MemberLedger(string UserId, IReadOnlyList<Charge> Charges, 
         return new MemberLedger(userId, charges, credit);
     }
 
-    /// <summary>Creates a waiver for all or part of what is still owed on one charge.</summary>
+    /// <summary>Creates a waiver for all or part of one charge, paid or not.</summary>
     public LedgerEntry Waive(string id, string chargeId, long amount, string reason, string by, DateTimeOffset now)
     {
         var charge = Charges.FirstOrDefault(c => c.Id == chargeId) ?? throw new RuleViolationException("벌금을 찾을 수 없습니다.");
         if (string.IsNullOrWhiteSpace(reason)) throw new RuleViolationException("사유를 적어 주세요.");
-        if (amount <= 0 || amount > charge.Remaining) throw new RuleViolationException("면책 금액은 남은 벌금 이하여야 합니다.");
+        if (amount <= 0 || amount > charge.Waivable) throw new RuleViolationException("면책 금액은 그 주의 벌금 이하여야 합니다.");
         return new LedgerEntry
         {
             Id = id, UserId = UserId, Kind = EntryKind.Waiver, Amount = amount, ChargeId = chargeId, Week = charge.Week,

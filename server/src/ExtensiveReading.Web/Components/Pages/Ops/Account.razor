@@ -54,22 +54,23 @@
                 </OpsForm>
             </details>
         }
-        @if (open.Count > 0)
+        @if (waivable.Count > 0)
         {
             <details>
                 <summary>면책</summary>
                 <OpsForm Action="waive" Button="면책하기" User="@UserId">
                     <label for="charge">면책할 벌금</label>
                     <select id="charge" name="charge">
-                        @foreach (var c in open)
+                        @foreach (var c in waivable)
                         {
-                            <option value="@c.Id">@Home.ChargeName(c) · @SettlementMessage.Won(c.Remaining)</option>
+                            <option value="@c.Id">@Home.ChargeName(c) · @SettlementMessage.Won(c.Waivable)@(c.Remaining == 0 ? " (납부됨)" : "")</option>
                         }
                     </select>
                     <label for="part">금액 (비워 두면 전부)</label>
                     <input id="part" name="amount" inputmode="numeric" />
                     <label for="why">사유</label>
                     <input id="why" name="reason" required placeholder="예: 병원 입원" />
+                    <p class="small mute">이미 낸 주를 면책하면 그 돈은 다음 벌금으로 넘어가요.</p>
                 </OpsForm>
             </details>
         }
@@ -195,7 +196,7 @@
     private DateTimeOffset now;
     private MemberAccount? account;
     private MemberLedger ledger = MemberLedger.Build("", []);
-    private List<Charge> open = [];
+    private List<Charge> open = [], waivable = [];
     private IReadOnlyList<LedgerEntry> entries = [];
     private IReadOnlyList<RestPass> passes = [];
     private Dictionary<string, string> names = [];
@@ -218,6 +219,7 @@
             await Task.WhenAll(l, e, p, o);
             (ledger, entries, isOperator) = (await l, await e, await o);
             open = [.. ledger.Charges.Where(c => c.Remaining > 0)];
+            waivable = [.. ledger.Charges.Where(c => c.Waivable > 0).OrderBy(c => c.Remaining == 0)];
             passes = [.. (await p).OrderBy(x => x.StatusAt(now)).ThenBy(x => x.GrantedAt)];
         }
 
