@@ -170,6 +170,22 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     /// <summary>Settles a finished week once. Running it again returns the saved result and adds no fines.</summary>
     public async Task<Settlement> SettleAsync(CertWeek week, DateTimeOffset now, CancellationToken ct = default)
     {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await TrySettleAsync(week, now, ct);
+            }
+            catch (RpcException e) when (e.StatusCode == StatusCode.Aborted && attempt < 5)
+            {
+                // Firestore gave way to another run settling at the same moment. Its result is there on the next try.
+                await Task.Delay(TimeSpan.FromMilliseconds(100 << attempt), ct);
+            }
+        }
+    }
+
+    private async Task<Settlement> TrySettleAsync(CertWeek week, DateTimeOffset now, CancellationToken ct)
+    {
         if (await FindSettlementAsync(week, ct) is { } saved) return saved;
 
         var members = ListActiveMembersAsync(ct);

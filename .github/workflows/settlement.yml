@@ -39,7 +39,8 @@ jobs:
       - name: Settle
         run: |
           url="$(gcloud run services describe extensive-reading --project "$PROJECT" --region us-central1 --format='value(status.url)')"
+          [[ "$WEEK" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$ ]] || { echo "week must look like 2027-01-11"; exit 1; }
           token="$(gcloud secrets versions access latest --secret job-token --project "$PROJECT")"
           echo "::add-mask::$token"
           printf 'Authorization: Bearer %s\n' "$token" |
-            curl --silent --show-error --fail-with-body --max-time 120 --request POST --header @- --get --data-urlencode "week=$WEEK" "$url/jobs/weekly-settlement"
+            curl --silent --show-error --fail-with-body --max-time 120 --request POST --header @- --data "" "$url/jobs/weekly-settlement${WEEK:+?week=$WEEK}"
