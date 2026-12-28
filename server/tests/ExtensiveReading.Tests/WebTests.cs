@@ -667,6 +667,8 @@ public sealed class WebTests : IDisposable
         Assert.Contains("code_verifier=", login.TokenRequest);
         Assert.Contains("data-user=\"1\"", await Html(browser, "/"));
 
+        Assert.DoesNotContain("Sign out", await Html(Browser(), "/open"));
+        foreach (var page in new[] { "/", "/members", "/not-member" }) Assert.Contains("Sign out", await Html(browser, page));
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/auth/sign-out", null)).StatusCode);
         Assert.Equal("/open", (await Submit(browser, "/", "/auth/sign-out")).Headers.Location!.OriginalString);
         Assert.Equal("/open", (await browser.GetAsync("/")).Headers.Location!.AbsolutePath);

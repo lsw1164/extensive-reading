@@ -10,6 +10,10 @@
     <HeadOutlet />
 </head>
 <body data-user="@Context?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value">
+    @if (Context?.User.Identity?.IsAuthenticated == true)
+    {
+        <SignOutForm />
+    }
     <Router AppAssembly="typeof(App).Assembly">
         <Found Context="route">
             <RouteView RouteData="route" />
