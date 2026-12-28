@@ -55,3 +55,13 @@ li>details{flex-basis:100%;border:0}
 .bar span{margin-right:auto}
 .bar button{font-size:14px;padding:8px 10px;white-space:nowrap}
 #login{margin-top:20px}
+.sums{display:flex;flex-wrap:wrap;gap:12px 24px;margin:8px 0 16px}
+.sums dt{font-size:14px;color:var(--soft)}
+.sums dd{margin:0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.pay-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pay-table th{font-size:13px;color:var(--soft);font-weight:400;text-align:right;padding:4px 0}
+.pay-table td{border-top:1px solid var(--line);padding:12px 0 12px 10px;text-align:right;white-space:nowrap;vertical-align:top}
+.pay-table th:first-child,.pay-table td:first-child{text-align:left;padding-left:0;white-space:normal;width:100%}
+.pay-table a{color:inherit;text-decoration:none}
+.pay-table td span{display:block}
+.wait{color:var(--link)}

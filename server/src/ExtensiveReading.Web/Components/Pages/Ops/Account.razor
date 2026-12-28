@@ -19,8 +19,8 @@
         <p>
             <span class="@(ledger.Unpaid > 0 ? "bad" : "mute")">@(ledger.Outstanding == 0 ? "밀린 벌금 없음" : $"미납 {SettlementMessage.Won(ledger.Unpaid)}")</span>
             @if (ledger.AwaitingConfirmation > 0) { <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text> }
-            @if (ledger.Credit > 0) { <text> · 미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</text> }
         </p>
+        @if (ledger.Charged > 0 || ledger.Received > 0) { <LedgerSums Charged="ledger.Charged" Received="ledger.Received" Waived="ledger.Waived" Outstanding="ledger.Outstanding" Credit="ledger.Credit" /> }
         @if (account.IsActive)
         {
             <a class="btn" href="/?who=@Uri.EscapeDataString(UserId)">캘린더 보기</a>

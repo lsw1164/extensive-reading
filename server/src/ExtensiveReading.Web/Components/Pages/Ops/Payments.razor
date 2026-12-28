@@ -7,45 +7,44 @@
 <main class="wrap end">
     @if (rows is not null)
     {
-        <h2>받을 벌금 @SettlementMessage.Won(rows.Sum(r => r.Ledger.Outstanding))</h2>
-        <ul>
-            @foreach (var (m, l) in rows)
-            {
-                <li>
-                    <a class="line" href="/ops/member/@Uri.EscapeDataString(m.Id)">
-                        <b>@m.Name@(m.IsActive ? "" : " (나감)")</b>
-                        <span class="small mute">@(m.RealName ?? "실명 없음")</span>
-                    </a>
-                    <div>
-                        @if (l.AwaitingConfirmation > 0)
-                        {
-                            <div>확인 대기 @SettlementMessage.Won(l.AwaitingConfirmation)</div>
-                        }
-                        @if (l.Unpaid > 0)
-                        {
-                            <div class="bad">미납 @SettlementMessage.Won(l.Unpaid)</div>
-                        }
-                    </div>
-                </li>
-            }
-            @if (rows.Count == 0)
-            {
-                <li>모두 처리됐어요.</li>
-            }
-        </ul>
-        <p class="small mute">이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저 나와요.</p>
+        <h2>전체</h2>
+        <LedgerSums Charged="Sum(l => l.Charged)" Received="Sum(l => l.Received)" Waived="Sum(l => l.Waived)" Outstanding="Sum(l => l.Outstanding)" Credit="Sum(l => l.Credit)" />
+        @foreach (var (title, people) in new[] { ("낼 돈이 남은 멤버", rows.Where(r => r.Ledger.Outstanding > 0).ToList()), ("모두 낸 멤버", rows.Where(r => r.Ledger.Outstanding == 0).ToList()) })
+        {
+            <h2>@title @(people.Count)명</h2>
+            <table class="pay-table">
+                <thead><tr><th>멤버</th><th>입금</th><th>남음</th></tr></thead>
+                <tbody>
+                    @foreach (var (m, l) in people)
+                    {
+                        <tr>
+                            <td>
+                                <a href="/ops/member/@Uri.EscapeDataString(m.Id)"><b>@m.Name@(m.IsActive ? "" : " (나감)")</b></a>
+                                <span class="small mute">@(m.RealName ?? "실명 없음") · 벌금 @SettlementMessage.Won(l.Charged)@(l.Waived > 0 ? $" · 면책 {SettlementMessage.Won(l.Waived)}" : "")</span>
+                                @if (l.AwaitingConfirmation > 0) { <span class="small wait">확인 대기 @SettlementMessage.Won(l.AwaitingConfirmation)</span> }
+                            </td>
+                            <td>@SettlementMessage.Won(l.Received)</td>
+                            <td class="@(l.Unpaid > 0 ? "bad" : null)">@SettlementMessage.Won(l.Outstanding)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        <p class="small mute">입금은 통장이나 운영자가 확인한 금액이에요. 이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저 나와요.</p>
     }
 </main>
 
 @code {
     private List<(MemberAccount Member, MemberLedger Ledger)>? rows;
 
+    private long Sum(Func<MemberLedger, long> value) => rows!.Sum(r => value(r.Ledger));
+
     protected override async Task OnInitializedAsync()
     {
         var (accounts, ledgers) = (Store.ListAccountsAsync(), Store.ListLedgersAsync());
         await Task.WhenAll(accounts, ledgers);
         var byUser = await ledgers;
-        rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && l.Outstanding > 0).Select(a => (a, byUser[a.Id]))
-            .OrderByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding)];
+        rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && (l.Charged > 0 || l.Received > 0)).Select(a => (a, byUser[a.Id]))
+            .OrderByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding).ThenBy(r => r.a.Name, StringComparer.Ordinal)];
     }
 }

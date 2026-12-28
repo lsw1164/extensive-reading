@@ -1,0 +1,15 @@
+<dl class="sums">
+    <div><dt>벌금</dt><dd>@SettlementMessage.Won(Charged)</dd></div>
+    <div><dt>입금</dt><dd>@SettlementMessage.Won(Received)</dd></div>
+    @if (Waived > 0) { <div><dt>면책</dt><dd>@SettlementMessage.Won(Waived)</dd></div> }
+    @if (Credit > 0) { <div><dt>미리 낸 돈</dt><dd>@SettlementMessage.Won(Credit)</dd></div> }
+    <div><dt>남음</dt><dd class="@(Outstanding > 0 ? "bad" : null)">@SettlementMessage.Won(Outstanding)</dd></div>
+</dl>
+
+@code {
+    [Parameter] public long Charged { get; set; }
+    [Parameter] public long Received { get; set; }
+    [Parameter] public long Waived { get; set; }
+    [Parameter] public long Outstanding { get; set; }
+    [Parameter] public long Credit { get; set; }
+}

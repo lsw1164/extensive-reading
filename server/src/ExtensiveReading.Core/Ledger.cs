@@ -58,6 +58,12 @@ public sealed record Charge(string Id, CertWeek? Week, long Amount, long Waived,
 /// <summary>A member's fines with waivers and payments applied. Payments cover the oldest charge first.</summary>
 public sealed record MemberLedger(string UserId, IReadOnlyList<Charge> Charges, long Credit)
 {
+    /// <summary>All fines ever charged, the opening balance included.</summary>
+    public long Charged => Charges.Sum(c => c.Amount);
+    public long Waived => Charges.Sum(c => c.Waived);
+
+    /// <summary>All confirmed money, the part paid in advance included.</summary>
+    public long Received => Charges.Sum(c => c.Paid) + Credit;
     public long Outstanding => Charges.Sum(c => c.Remaining);
     public long AwaitingConfirmation => Charges.Where(c => c.Status == ChargeStatus.AwaitingConfirmation).Sum(c => c.Remaining);
     public long Unpaid => Outstanding - AwaitingConfirmation;

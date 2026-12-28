@@ -729,4 +729,24 @@ public sealed class WebTests : IDisposable
         await Submit(member, "/", "/actions/view", ("as", "admin"));
         Assert.Equal("/not-member", (await member.GetAsync("/ops")).Headers.Location!.AbsolutePath);
     }
+
+    [EmulatorFact]
+    public async Task Payments_page_shows_what_was_received_and_what_is_left()
+    {
+        await AddUser("1");
+        await AddUser("2");
+        await RunJob("?week=2027-01-04");
+        await RunJob();
+        var op = await Operator();
+        await Do(op, "pay", "1", ("payment", Guid.NewGuid().ToString()), ("amount", "5000"));
+        await Do(op, "waive", "1", ("charge", "fine_2027-01-11_1"), ("amount", "2000"), ("reason", "병원"));
+        await Do(op, "pay", "2", ("payment", Guid.NewGuid().ToString()), ("amount", "13000"));
+
+        string Text(string html) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " "), @"\s+", " ");
+        var page = Text(await Html(op, "/ops"));
+        Assert.Contains("벌금 24,000원 입금 18,000원 면책 2,000원 미리 낸 돈 1,000원 남음 5,000원", page);
+        Assert.Contains("낼 돈이 남은 멤버 1명 멤버 입금 남음 멤버1 실명 없음 · 벌금 12,000원 · 면책 2,000원 5,000원 5,000원", page);
+        Assert.Contains("모두 낸 멤버 1명 멤버 입금 남음 멤버2 실명 없음 · 벌금 12,000원 13,000원 0원", page);
+        Assert.Contains("벌금 12,000원 입금 5,000원 면책 2,000원 남음 5,000원", Text(await Html(op, "/ops/member/1")));
+    }
 }
