@@ -52,12 +52,12 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
         var members = ListActiveMembersAsync(ct);
         var counts = CountCertificationsAsync(week, ct);
-        var passes = Passes.GetSnapshotAsync(ct);
+        var passes = ListAllPassesAsync(ct);
         var groupRests = ListGroupRestWeeksAsync(ct);
         await Task.WhenAll(members, counts, passes, groupRests);
 
         var settlement = Settlement.Calculate(
-            week, await members, await counts, (await passes).Documents.Select(Mapping.ToPass), await groupRests, rules, now);
+            week, await members, await counts, await passes, await groupRests, rules, now);
 
         var batch = db.StartBatch();
         batch.Create(Settlements.Document(week.ToString()), Mapping.From(settlement));
@@ -78,6 +78,9 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
             return await FindSettlementAsync(week, ct) ?? throw new InvalidOperationException($"Fines for {week} exist without a settlement.", e);
         }
     }
+
+    public Task MarkSettlementPostedAsync(CertWeek week, DateTimeOffset now, CancellationToken ct = default) =>
+        Settlements.Document(week.ToString()).UpdateAsync("posted_at", now, cancellationToken: ct);
 
     // Ledger
 
@@ -133,6 +136,9 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     public async Task<IReadOnlyList<RestPass>> ListPassesAsync(string userId, CancellationToken ct = default) =>
         [.. (await PassesOf(userId).GetSnapshotAsync(ct)).Documents.Select(Mapping.ToPass)];
+
+    public async Task<IReadOnlyList<RestPass>> ListAllPassesAsync(CancellationToken ct = default) =>
+        [.. (await Passes.GetSnapshotAsync(ct)).Documents.Select(Mapping.ToPass)];
 
     public async Task<RestPass> GrantPassAsync(string userId, int? weeks, string reason, string by, DateTimeOffset now, DateOnly? expiresOn = null, CancellationToken ct = default)
     {

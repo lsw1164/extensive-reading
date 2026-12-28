@@ -53,7 +53,8 @@ internal static class Mapping
     public static Settlement ToSettlement(DocumentSnapshot d) => new(
         CertWeek.Parse(d.Id), d.GetValue<DateTimeOffset>("settled_at"),
         [.. d.GetValue<List<Dictionary<string, object>>>("results").Select(r => new WeekResult(
-            (string)r["user_id"], (string)r["name"], Convert.ToInt32(r["count"]), Enum.Parse<WeekOutcome>((string)r["outcome"]), (long)r["fine"]))]);
+            (string)r["user_id"], (string)r["name"], Convert.ToInt32(r["count"]), Enum.Parse<WeekOutcome>((string)r["outcome"]), (long)r["fine"]))])
+        { PostedAt = Time(d, "posted_at") };
 
     private static string? Text(DocumentSnapshot d, string field) => d.TryGetValue<string?>(field, out var v) ? v : null;
 

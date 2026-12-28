@@ -1,0 +1,35 @@
+using ExtensiveReading.Core;
+using ExtensiveReading.Data;
+
+namespace ExtensiveReading.Web;
+
+public sealed class WeeklySettlementJob(
+    ClubStore store, TelegramClient telegram, ClubRules rules, AppSettings settings, TimeProvider clock, ILogger<WeeklySettlementJob> log)
+{
+    /// <summary>
+    /// Settles the week and posts it. A repeat run changes nothing once the message is out, but posts it if an earlier run failed to.
+    /// </summary>
+    public async Task<(CertWeek Week, bool Posted)> RunAsync(CertWeek? requested, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var week = requested ?? CertWeek.At(now).AddWeeks(-1);
+        var settlement = await store.SettleAsync(week, now, ct);
+        if (settlement.PostedAt is not null) return (week, false);
+
+        var ledgers = await Task.WhenAll(settlement.Results.Select(r => store.GetLedgerAsync(r.UserId, ct)));
+        var messages = SettlementMessage.Build(
+            settlement, ledgers.ToDictionary(l => l.UserId), await store.ListAllPassesAsync(ct), rules);
+
+        var buttons = new List<InlineButton> { new("냈어요", CallbackData: SettlementMessage.PaidCallback) };
+        if (settings.DashboardUrl is { } url) buttons.Add(new InlineButton("내 내역 보기", Url: url));
+
+        for (var i = 0; i < messages.Count; i++)
+        {
+            await telegram.SendToGroupAsync(messages[i], i == messages.Count - 1 ? buttons : null, ct);
+        }
+
+        await store.MarkSettlementPostedAsync(week, clock.GetUtcNow(), CancellationToken.None);
+        log.LogInformation("Posted settlement for {Week} with {Count} members", week, settlement.Results.Count);
+        return (week, true);
+    }
+}

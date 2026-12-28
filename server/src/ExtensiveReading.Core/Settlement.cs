@@ -9,6 +9,9 @@ public sealed record WeekResult(string UserId, string Name, int Count, WeekOutco
 
 public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOnlyList<WeekResult> Results)
 {
+    /// <summary>When the group message went out, or null if it has not.</summary>
+    public DateTimeOffset? PostedAt { get; init; }
+
     public static Settlement Calculate(
         CertWeek week,
         IEnumerable<Member> activeMembers,
