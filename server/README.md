@@ -13,11 +13,22 @@
 ./dev.sh        # http://localhost:5227/dev 에서 샘플 멤버를 골라 본다
 ```
 
-Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. `./dev.sh --telegram`으로 켜면 `.env.local`에 적은 dev 봇의 "벌금 납부 알리기" 버튼을 받아 처리하고, 화면에서 한 납부 확인과 휴독 신청도 dev 그룹에 올린다. 샘플 멤버 "책읽는곰"이 운영자다. 운영 봇의 토큰을 넣지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
+Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그램에는 연결하지 않는다. `./dev.sh --telegram`으로 켜면 user-secrets에 넣은 dev 봇의 "벌금 납부 알리기" 버튼을 받아 처리하고, 화면에서 한 납부 확인과 휴독 신청도 dev 그룹에 올린다. 샘플 멤버 "책읽는곰"이 운영자다. 운영 봇의 토큰을 넣지 않는다. 텔레그램 없이 로그인하는 `/dev` 주소는 이때만 있고 배포한 앱에는 없다.
 
 ## 설정
 
-환경 변수로 넣는다. `DASHBOARD_URL`과 `OPERATOR_IDS`는 선택이다. `DASHBOARD_URL`이 없으면 "내 내역 보기" 버튼이 빠진다.
+- **내 컴퓨터:** 공개해도 되는 가짜 값은 `appsettings.Development.json`에 있다. dev 봇 토큰과 그룹 ID는 user-secrets에 넣는다. `--telegram`으로 켤 때만 쓰고, 그냥 켜면 실행 프로필(`launchSettings.json`)의 가짜 값이 이를 덮어써서 메시지가 나가지 않는다.
+
+  ```bash
+  cd src/ExtensiveReading.Web
+  dotnet user-secrets set TELEGRAM_BOT_TOKEN "dev 봇 토큰"
+  dotnet user-secrets set TELEGRAM_GROUP_CHAT_ID "dev 그룹 ID"
+  ```
+
+- **IDE에서 디버깅:** 에뮬레이터를 먼저 켜고(`gcloud emulators firestore start --host-port=127.0.0.1:8085`) `sample`이나 `telegram` 프로필로 실행한다.
+- **Cloud Run:** 환경 변수와 Secret Manager로 넣는다.
+
+ `DASHBOARD_URL`과 `OPERATOR_IDS`는 선택이다. `DASHBOARD_URL`이 없으면 "내 내역 보기" 버튼이 빠진다.
 
 | 이름 | 용도 |
 |---|---|

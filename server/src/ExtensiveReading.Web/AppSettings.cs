@@ -1,6 +1,6 @@
 namespace ExtensiveReading.Web;
 
-/// <summary>Read from environment variables. The app refuses to start when a required one is missing.</summary>
+/// <summary>Read from the configuration: environment variables on Cloud Run, appsettings.Development.json and user-secrets on this computer. The app refuses to start when a required one is missing.</summary>
 public sealed record AppSettings(
     string ProjectId, string GroupChatId, string BotToken, string WebhookSecret, string JobToken, string? DashboardUrl)
 {

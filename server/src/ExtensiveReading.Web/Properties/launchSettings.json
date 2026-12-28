@@ -1,22 +1,27 @@
 {
   "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
-    "http": {
+    "sample": {
       "commandName": "Project",
       "dotnetRunMessages": true,
       "launchBrowser": false,
       "applicationUrl": "http://localhost:5227",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8085",
+        "TELEGRAM_BOT_TOKEN": "local",
+        "TELEGRAM_GROUP_CHAT_ID": "-100777"
       }
     },
-    "https": {
+    "telegram": {
       "commandName": "Project",
       "dotnetRunMessages": true,
       "launchBrowser": false,
-      "applicationUrl": "https://localhost:7221;http://localhost:5227",
+      "applicationUrl": "http://localhost:5227",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8085",
+        "DEV_TELEGRAM": "1"
       }
     }
   }

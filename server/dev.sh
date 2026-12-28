@@ -1,10 +1,10 @@
 #!/bin/bash
 # Runs the app on this computer with sample data: http://localhost:5227/dev
 # Nothing here reaches the real database. Telegram is used only with --telegram,
-# which answers button presses for the dev bot in .env.local.
+# which answers button presses for the dev bot in user-secrets (see README.md).
 set -euo pipefail
 cd "$(dirname "$0")"
-port=8085
+port=8085 # Also in launchSettings.json.
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is in use. Stop the other Firestore emulator first." >&2
   exit 1
@@ -18,14 +18,7 @@ stop() {
   kill "$gcloud_pid" 2>/dev/null || true
 }
 trap stop EXIT
-export OPERATOR_IDS=1 TELEGRAM_GROUP_CHAT_ID=-100777 TELEGRAM_BOT_TOKEN=local
-if [ "${1:-}" = "--telegram" ]; then
-  set -a
-  . ./.env.local
-  set +a
-  export DEV_TELEGRAM=1
-fi
+profile=sample
+[ "${1:-}" != "--telegram" ] || profile=telegram
 echo "Open http://localhost:5227/dev"
-FIRESTORE_EMULATOR_HOST="127.0.0.1:$port" GOOGLE_CLOUD_PROJECT=demo-reading \
-  TELEGRAM_WEBHOOK_SECRET_TOKEN=local JOB_TOKEN=local \
-  dotnet run --project src/ExtensiveReading.Web --launch-profile http
+dotnet run --project src/ExtensiveReading.Web --launch-profile "$profile"
