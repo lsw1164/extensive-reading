@@ -1,29 +1,150 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using ExtensiveReading.Core;
 using ExtensiveReading.Data;
 using ExtensiveReading.Web;
+using ExtensiveReading.Web.Auth;
+using ExtensiveReading.Web.Components;
 using Google.Api.Gax;
 using Google.Cloud.Firestore;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddSingleton(sp => AppSettings.From(sp.GetRequiredService<IConfiguration>()));
-builder.Services.AddSingleton(new ClubRules());
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(sp => new FirestoreDbBuilder
+var services = builder.Services;
+var preview = DevPreview.IsOn(builder.Environment); // Plain HTTP on this computer, where the cookies below would not work.
+services.AddSingleton(sp => AppSettings.From(sp.GetRequiredService<IConfiguration>()));
+services.AddSingleton(new ClubRules());
+services.AddSingleton(TimeProvider.System);
+services.AddSingleton(sp => new FirestoreDbBuilder
 {
     ProjectId = sp.GetRequiredService<AppSettings>().ProjectId, EmulatorDetection = EmulatorDetection.EmulatorOrProduction
 }.Build());
-builder.Services.AddSingleton(sp => new ClubStore(
+services.AddSingleton(sp => new ClubStore(
     sp.GetRequiredService<FirestoreDb>(), sp.GetRequiredService<AppSettings>().GroupChatId, sp.GetRequiredService<ClubRules>()));
-builder.Services.AddHttpClient<TelegramClient>();
-builder.Services.AddScoped<WeeklySettlementJob>();
-builder.Services.AddScoped<TelegramUpdateHandler>();
+services.AddHttpClient<TelegramClient>();
+services.AddScoped<WeeklySettlementJob>();
+services.AddScoped<TelegramUpdateHandler>();
+
+services.AddDataProtection().SetApplicationName("extensive-reading");
+services.AddOptions<KeyManagementOptions>().Configure<FirestoreDb>((o, db) => o.XmlRepository = new FirestoreKeyRepository(db));
+services.AddScoped<Viewer>();
+services.AddScoped<IAuthorizationHandler, ActiveMemberHandler>();
+services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+{
+    o.LoginPath = "/open";
+    o.AccessDeniedPath = "/not-member";
+    o.ExpireTimeSpan = TimeSpan.FromDays(1);
+    if (!preview) InsideTelegram(o.Cookie);
+});
+services.AddAuthorizationBuilder().AddPolicy("member", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement()));
+services.AddAntiforgery(o =>
+{
+    if (!preview) InsideTelegram(o.Cookie);
+    o.SuppressXFrameOptionsHeader = true; // frame-ancestors below does this and still lets Telegram Web in.
+});
+services.AddRazorComponents();
+services.Configure<ForwardedHeadersOptions>(o =>
+{
+    // Cloud Run ends HTTPS in front of the app and is the only way in.
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 var app = builder.Build();
 var settings = app.Services.GetRequiredService<AppSettings>();
 
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler(error => error.Run(context =>
+    {
+        context.Response.ContentType = "text/html; charset=utf-8";
+        return context.Response.WriteAsync("""
+            <!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>오류</title>
+            <h1>잠시 문제가 생겼어요</h1><p>조금 뒤에 다시 열어 주세요.</p></html>
+            """);
+    }));
+}
+
+app.Use((context, next) =>
+{
+    context.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'self' https://web.telegram.org";
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    return next();
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapRazorComponents<App>().RequireAuthorization("member");
+
 app.MapGet("/health", () => "ok");
+
+app.MapPost("/auth/telegram", async (SignIn body, HttpContext context, TimeProvider clock) =>
+{
+    if (TelegramInitData.Validate(body.InitData ?? "", settings.BotToken, clock.GetUtcNow()) is not { } userId) return Results.Unauthorized();
+    await SignInAsync(context, userId);
+    return Results.NoContent();
+});
+
+var actions = app.MapGroup("/actions").RequireAuthorization("member").AddEndpointFilter(async (context, next) =>
+{
+    try
+    {
+        await context.HttpContext.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context.HttpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.BadRequest();
+    }
+
+    return await next(context);
+});
+
+actions.MapPost("/paid", async (Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+{
+    await store.ClaimPaidAsync(viewer.Member.UserId, clock.GetUtcNow(), ct);
+    return Results.LocalRedirect("/?done=paid");
+});
+
+actions.MapPost("/rest", async ([FromForm] string passId, [FromForm] string start, Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+{
+    if (!DateOnly.TryParseExact(start, "yyyy-MM-dd", out var monday) || monday.DayOfWeek != DayOfWeek.Monday) return Results.BadRequest();
+    try
+    {
+        await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, all) => pass.Use(new CertWeek(monday), all, clock.GetUtcNow()), ct);
+    }
+    catch (RuleViolationException)
+    {
+        return Results.LocalRedirect($"/rest/{Uri.EscapeDataString(passId)}?problem=overlap");
+    }
+
+    return Results.LocalRedirect("/?done=rest");
+});
+
+actions.MapPost("/rest/cancel", async ([FromForm] string passId, Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+{
+    try
+    {
+        await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, _) => pass.CancelUse(clock.GetUtcNow()), ct);
+    }
+    catch (RuleViolationException)
+    {
+        return Results.LocalRedirect("/"); // It started in the meantime; the page shows that.
+    }
+
+    return Results.LocalRedirect("/?done=rest-cancelled");
+});
 
 // Called by GitHub Actions. ?week=2027-01-11 settles a week that was missed.
 app.MapPost("/jobs/weekly-settlement", async (HttpRequest request, WeeklySettlementJob job, DateOnly? week, CancellationToken ct) =>
@@ -48,10 +169,25 @@ app.MapPost("/telegram/webhook", async (HttpRequest request, TelegramUpdate upda
     return Results.Ok();
 });
 
+if (preview) DevPreview.Map(app, SignInAsync);
 app.Run();
+
+static Task SignInAsync(HttpContext context, string userId) => context.SignInAsync(new ClaimsPrincipal(
+    new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], CookieAuthenticationDefaults.AuthenticationScheme)));
+
+// Telegram Web shows the app in a frame of another site, where only such cookies are kept.
+static void InsideTelegram(CookieBuilder cookie)
+{
+    cookie.HttpOnly = true;
+    cookie.SameSite = SameSiteMode.None;
+    cookie.SecurePolicy = CookieSecurePolicy.Always;
+    cookie.Extensions.Add("Partitioned");
+}
 
 static bool SameSecret(string? given, string expected) =>
     CryptographicOperations.FixedTimeEquals(
         SHA256.HashData(Encoding.UTF8.GetBytes(given ?? "")), SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
+
+internal sealed record SignIn(string? InitData);
 
 public partial class Program;

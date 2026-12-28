@@ -1,0 +1,40 @@
+@page "/members"
+@inject ClubStore Store
+@inject Viewer Viewer
+@inject ClubRules Rules
+@inject TimeProvider Clock
+
+<PageTitle>멤버</PageTitle>
+<main class="wrap end">
+    <div class="mon"><h2>누구의 캘린더를 볼까요?</h2><a class="btn" href="/">닫기</a></div>
+    <ul>
+        @foreach (var m in members)
+        {
+            var isMe = m.UserId == Viewer.Member.UserId;
+            <li>
+                <a class="line" href="@(isMe ? "/" : $"/?who={Uri.EscapeDataString(m.UserId)}")">
+                    <b>@m.Name@(isMe ? " (나)" : "")</b>
+                    <span class="small mute">@(RestText.For(m.UserId, week, passes, groupRests) ?? $"이번 주 {counts.GetValueOrDefault(m.UserId)}/{Rules.WeeklyTarget}회")</span>
+                </a>
+            </li>
+        }
+    </ul>
+</main>
+
+@code {
+    private CertWeek week;
+    private IReadOnlyList<Member> members = [];
+    private IReadOnlyList<RestPass> passes = [];
+    private IReadOnlyDictionary<string, int> counts = new Dictionary<string, int>();
+    private IReadOnlySet<CertWeek> groupRests = new HashSet<CertWeek>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        week = CertWeek.At(Clock.GetUtcNow());
+        var (m, p, c, g) = (Store.ListActiveMembersAsync(), Store.ListAllPassesAsync(), Store.CountCertificationsAsync(week), Store.ListGroupRestWeeksAsync());
+        await Task.WhenAll(m, p, c, g);
+        (passes, counts, groupRests) = (await p, await c, await g);
+        members = [.. (await m).OrderByDescending(x => x.UserId == Viewer.Member.UserId)
+            .ThenByDescending(x => counts.GetValueOrDefault(x.UserId)).ThenBy(x => x.Name, StringComparer.Ordinal)];
+    }
+}

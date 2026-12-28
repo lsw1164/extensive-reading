@@ -39,6 +39,7 @@ public sealed class WebTests : IDisposable
 
     public WebTests() => factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
+        b.UseEnvironment("Production"); // The cookie rules differ in the local preview.
         b.UseSetting("GOOGLE_CLOUD_PROJECT", "demo-" + Guid.NewGuid().ToString("N")[..12]);
         b.UseSetting("TELEGRAM_GROUP_CHAT_ID", "-100777");
         b.UseSetting("TELEGRAM_BOT_TOKEN", "test-bot");
@@ -133,5 +134,118 @@ public sealed class WebTests : IDisposable
         Assert.Equal("낼 벌금이 없어요.", answers[2]);
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
         Assert.Equal(6000, (await Store.GetLedgerAsync("2")).Unpaid);
+    }
+
+    // Dashboard
+
+    private static readonly DateTimeOffset Now = Week.End.AddHours(5);
+
+    private HttpClient Browser() => factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+
+    private async Task<HttpClient> SignIn(string user)
+    {
+        var browser = Browser();
+        var reply = await browser.PostAsJsonAsync("/auth/telegram", new { initData = TelegramInitDataTests.Sign(user, Now) });
+        Assert.Equal(HttpStatusCode.NoContent, reply.StatusCode);
+        return browser;
+    }
+
+    private static async Task<HttpResponseMessage> Submit(HttpClient browser, string page, string action, params (string, string)[] fields)
+    {
+        var html = await browser.GetStringAsync(page);
+        var token = System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        return await browser.PostAsync(action, new FormUrlEncodedContent(
+            fields.Append(("__RequestVerificationToken", token)).Select(f => KeyValuePair.Create(f.Item1, f.Item2))));
+    }
+
+    private static async Task<string> Html(HttpClient browser, string path) => WebUtility.HtmlDecode(await browser.GetStringAsync(path));
+
+    [EmulatorFact]
+    public async Task Signed_out_and_former_members_see_nothing()
+    {
+        await AddUser("1");
+        var signedOut = await Browser().GetAsync("/");
+        Assert.Equal("/open", signedOut.Headers.Location!.AbsolutePath);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Browser().PostAsJsonAsync("/auth/telegram", new { initData = "user=1&hash=0" })).StatusCode);
+
+        Assert.Equal("/not-member", (await (await SignIn("99")).GetAsync("/")).Headers.Location!.AbsolutePath);
+
+        var browser = await SignIn("1");
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/")).StatusCode);
+        await factory.Services.GetRequiredService<FirestoreDb>().Collection("users").Document("1").UpdateAsync("is_active", false);
+        Assert.Equal("/not-member", (await browser.GetAsync("/")).Headers.Location!.AbsolutePath);
+    }
+
+    [EmulatorFact]
+    public async Task Own_fines_are_shown_and_other_peoples_are_not()
+    {
+        await AddUser("1");
+        await AddUser("2");
+        await RunJob();
+        var browser = await SignIn("1");
+
+        var own = await Html(browser, "/");
+        Assert.Contains("낼 돈 6,000원", own);
+        Assert.Contains("6,000원 미납", own);
+        Assert.Contains("4주 휴독권", own);
+
+        var other = await Html(browser, "/?who=2");
+        Assert.Contains("멤버2", other);
+        Assert.DoesNotContain("원", other.Replace("새벽", ""));
+        Assert.DoesNotContain("휴독권", other);
+        Assert.Contains("멤버2", await Html(browser, "/members"));
+    }
+
+    [EmulatorFact]
+    public async Task Paid_form_works_and_needs_its_token()
+    {
+        await AddUser("1");
+        await RunJob();
+        var browser = await SignIn("1");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/actions/paid", new FormUrlEncodedContent([]))).StatusCode);
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Unpaid);
+
+        Assert.Equal("/?done=paid", (await Submit(browser, "/paid", "/actions/paid")).Headers.Location!.ToString());
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
+        Assert.Contains("확인 대기", await Html(browser, "/?done=paid"));
+    }
+
+    [EmulatorFact]
+    public async Task Rest_can_be_requested_and_cancelled_but_only_with_ones_own_pass()
+    {
+        await AddUser("1");
+        await AddUser("2");
+        var foreign = await Store.GrantPassAsync("2", 4, "출장", "op", Now);
+        var browser = await SignIn("1");
+        await browser.GetAsync("/");
+        const string page = "/rest/annual_2027_1";
+
+        Assert.Equal("/?done=rest", (await Submit(browser, page, "/actions/rest", ("passId", "annual_2027_1"), ("start", "2027-01-25"))).Headers.Location!.ToString());
+        Assert.Contains("사용 예정 · 1/25 ~ 2/22 새벽 2시", await Html(browser, "/"));
+        Assert.Contains("휴독 예정", await Html(browser, "/"));
+
+        Assert.Equal("/?done=rest-cancelled", (await Submit(browser, "/", "/actions/rest/cancel", ("passId", "annual_2027_1"))).Headers.Location!.ToString());
+        Assert.Contains("problem", (await Submit(browser, page, "/actions/rest", ("passId", "annual_2027_1"), ("start", "2027-01-18"))).Headers.Location!.ToString());
+        Assert.Contains("problem", (await Submit(browser, page, "/actions/rest", ("passId", foreign.Id), ("start", "2027-01-25"))).Headers.Location!.ToString());
+        Assert.Null(Assert.Single(await Store.ListPassesAsync("2")).StartWeek);
+    }
+
+    [EmulatorFact]
+    public async Task Open_page_never_points_to_another_site()
+    {
+        Assert.Contains("data-return=\"/members\"", await Browser().GetStringAsync("/open?ReturnUrl=%2Fmembers"));
+        foreach (var bad in new[] { "https://evil.example", "//evil.example", "/\\evil.example" })
+        {
+            Assert.Contains("data-return=\"/\"", await Browser().GetStringAsync("/open?ReturnUrl=" + Uri.EscapeDataString(bad)));
+        }
+    }
+
+    [EmulatorFact]
+    public async Task Preview_sign_in_does_not_exist_in_production()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await factory.CreateClient().GetAsync("/dev/1")).StatusCode);
+        var cookie = (await Browser().PostAsJsonAsync("/auth/telegram", new { initData = TelegramInitDataTests.Sign("1", Now) })).Headers.GetValues("Set-Cookie").Single();
+        Assert.All(new[] { "secure", "samesite=none", "httponly", "partitioned" }, part => Assert.Contains(part, cookie, StringComparison.OrdinalIgnoreCase));
     }
 }

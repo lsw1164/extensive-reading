@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <HeadOutlet />
+</head>
+<body data-user="@Context?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value">
+    <Router AppAssembly="typeof(App).Assembly">
+        <Found Context="route">
+            <RouteView RouteData="route" />
+        </Found>
+    </Router>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="@Assets["app.js"]"></script>
+</body>
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+}

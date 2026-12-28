@@ -27,14 +27,26 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         return [.. snap.Documents.Select(Mapping.ToMember)];
     }
 
-    public async Task<IReadOnlyDictionary<string, int>> CountCertificationsAsync(CertWeek week, CancellationToken ct = default)
+    public async Task<Member?> FindActiveMemberAsync(string userId, CancellationToken ct = default)
+    {
+        var doc = await db.Collection("users").Document(userId).GetSnapshotAsync(ct);
+        return doc.Exists
+            && doc.TryGetValue<bool>("is_active", out var active) && active
+            && doc.TryGetValue<string>("chat_id", out var chat) && ChatId.Variants(chatId).Contains(chat)
+                ? Mapping.ToMember(doc) : null;
+    }
+
+    public async Task<IReadOnlyDictionary<string, int>> CountCertificationsAsync(CertWeek week, CancellationToken ct = default) =>
+        Certifications.CountByUser(await ListCertificationsAsync(week, week, ct), week);
+
+    /// <summary>Everyone's certifications, both weeks included. Filtering by user here would need an extra index.</summary>
+    public async Task<IReadOnlyList<CertEvent>> ListCertificationsAsync(CertWeek first, CertWeek last, CancellationToken ct = default)
     {
         var snap = await db.Collection("cert_events")
-            .WhereGreaterThanOrEqualTo("telegram_date", week.Start)
-            .WhereLessThan("telegram_date", week.End)
+            .WhereGreaterThanOrEqualTo("telegram_date", first.Start)
+            .WhereLessThan("telegram_date", last.End)
             .GetSnapshotAsync(ct);
-        return Certifications.CountByUser(
-            snap.Documents.Select(d => new CertEvent(d.GetValue<string>("user_id"), d.GetValue<DateTimeOffset>("telegram_date"))), week);
+        return [.. snap.Documents.Select(d => new CertEvent(d.GetValue<string>("user_id"), d.GetValue<DateTimeOffset>("telegram_date")))];
     }
 
     // Settlement
@@ -44,6 +56,10 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         var doc = await Settlements.Document(week.ToString()).GetSnapshotAsync(ct);
         return doc.Exists ? Mapping.ToSettlement(doc) : null;
     }
+
+    public async Task<IReadOnlyDictionary<CertWeek, Settlement>> FindSettlementsAsync(IEnumerable<CertWeek> weeks, CancellationToken ct = default) =>
+        (await db.GetAllSnapshotsAsync(weeks.Select(w => Settlements.Document(w.ToString())), ct))
+            .Where(d => d.Exists).Select(Mapping.ToSettlement).ToDictionary(s => s.Week);
 
     /// <summary>Settles a finished week once. Running it again returns the saved result and adds no fines.</summary>
     public async Task<Settlement> SettleAsync(CertWeek week, DateTimeOffset now, CancellationToken ct = default)
@@ -161,6 +177,16 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         {
             return false;
         }
+    }
+
+    /// <summary>The member's passes, first giving this year's if it is missing. This also covers people who join mid-year.</summary>
+    public async Task<IReadOnlyList<RestPass>> ListPassesWithAnnualAsync(string userId, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var passes = await ListPassesAsync(userId, ct);
+        var year = CertCalendar.DayOf(now).Year;
+        if (year < rules.FirstAnnualPassYear || passes.Any(p => p.Id == RestPass.Annual(userId, year, rules, now).Id)) return passes;
+        await GrantAnnualPassAsync(userId, year, now, ct);
+        return await ListPassesAsync(userId, ct);
     }
 
     /// <summary>Applies one change to a member's pass, seeing all of their passes in the same transaction.</summary>

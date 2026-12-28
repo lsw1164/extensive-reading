@@ -1,0 +1,72 @@
+@page "/rest/{PassId}"
+@inject ClubStore Store
+@inject Viewer Viewer
+@inject TimeProvider Clock
+
+<PageTitle>휴독 신청</PageTitle>
+<main class="wrap end">
+    @if (pass is null)
+    {
+        <h1 class="ask">사용할 수 없는 휴독권이에요</h1>
+        <a class="btn" href="/">돌아가기</a>
+    }
+    else
+    {
+        <h1 class="ask">@(pass.Weeks)주 휴독권 사용</h1>
+        @if (Problem is "overlap")
+        {
+            <p class="done bad" role="alert">신청하지 못했어요. 이미 시작했거나 다른 휴독과 겹치는 주차예요. 다시 골라 주세요.</p>
+        }
+        <p class="small mute">시작하는 월요일 새벽 2시까지 신청할 수 있습니다. 이미 시작한 주에는 쓸 수 없습니다.</p>
+        @if (starts.Count == 0)
+        {
+            <p>지금 고를 수 있는 주차가 없어요. 이미 신청한 휴독이 가까운 주차를 모두 쓰고 있습니다.</p>
+            <a class="btn" href="/">돌아가기</a>
+        }
+        else
+        {
+            <form method="post" action="/actions/rest">
+                <AntiforgeryToken />
+                <input type="hidden" name="passId" value="@pass.Id" />
+                <label for="start">쉬는 기간</label>
+                <select id="start" name="start">
+                    @foreach (var s in starts)
+                    {
+                        <option value="@s">@s.Monday.ToString("M/d") ~ @s.AddWeeks(pass.Weeks).Monday.ToString("M/d") 새벽 2시</option>
+                    }
+                </select>
+                <div class="act">
+                    <a class="btn" href="/">취소</a>
+                    <button class="main">신청하기</button>
+                </div>
+            </form>
+        }
+    }
+</main>
+
+@code {
+    private const int WeeksAhead = 12;
+
+    [Parameter] public string PassId { get; set; } = "";
+    [SupplyParameterFromQuery] private string? Problem { get; set; }
+
+    private RestPass? pass;
+    private List<CertWeek> starts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Clock.GetUtcNow();
+        var all = await Store.ListPassesAsync(Viewer.Member.UserId);
+        pass = all.FirstOrDefault(p => p.Id == PassId && p.StatusAt(now) == RestPassStatus.Unused);
+        if (pass is not null)
+        {
+            starts = [.. Enumerable.Range(1, WeeksAhead).Select(i => CertWeek.At(now).AddWeeks(i)).Where(s => CanStart(s, all, now))];
+        }
+    }
+
+    private bool CanStart(CertWeek start, IReadOnlyList<RestPass> all, DateTimeOffset now)
+    {
+        try { pass!.Use(start, all, now); return true; }
+        catch (RuleViolationException) { return false; }
+    }
+}

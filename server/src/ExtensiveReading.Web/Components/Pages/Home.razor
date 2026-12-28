@@ -1,0 +1,223 @@
+@page "/"
+@inject ClubStore Store
+@inject Viewer Viewer
+@inject ClubRules Rules
+@inject TimeProvider Clock
+
+<PageTitle>독서 인증</PageTitle>
+@if (person is null)
+{
+    return; // Blazor renders once before the data arrives.
+}
+<header class="top">
+    <div class="wrap">
+        <div class="row">
+            <a class="btn who" href="/members">@person.Name@(isMe ? " (나)" : "") ▼</a>
+            @if (!isMe)
+            {
+                <a class="btn who" href="/">내 화면으로</a>
+            }
+        </div>
+        @if (ledger is not null)
+        {
+            <h1>@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "확인 대기" : "밀린 벌금 없음")</h1>
+            <p>
+                @(restText ?? $"이번 주 {count}/{Rules.WeeklyTarget}회{(count >= Rules.WeeklyTarget ? ", 목표 달성" : "")}")
+                @if (ledger.AwaitingConfirmation > 0)
+                {
+                    <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text>
+                }
+                @if (ledger.Credit > 0)
+                {
+                    <text> · 미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</text>
+                }
+            </p>
+            @if (ledger.Unpaid > 0)
+            {
+                <a class="btn pay" href="/paid">냈어요</a>
+            }
+        }
+        else
+        {
+            <h1>@(restText is null ? $"{count}/{Rules.WeeklyTarget}회" : "휴독 중")</h1>
+            <p>@(restText ?? "이번 주 인증")</p>
+        }
+    </div>
+</header>
+
+<main class="wrap end">
+    @if (DoneText is { } done)
+    {
+        <p class="done" role="status">@done</p>
+    }
+
+    <div class="mon" id="cal">
+        <a class="btn @(shown <= earliest ? "off" : "")" href="@MonthLink(-1)" aria-label="이전 달">◀</a>
+        <h2>@(shown.Year)년 @(shown.Month)월</h2>
+        <a class="btn @(shown >= latest ? "off" : "")" href="@MonthLink(1)" aria-label="다음 달">▶</a>
+    </div>
+    <div class="cal">
+        @foreach (var h in new[] { "월", "화", "수", "목", "금", "토", "일", "주간" })
+        {
+            <div class="h">@h</div>
+        }
+        @foreach (var row in rows)
+        {
+            @foreach (var d in row.Days)
+            {
+                <div class="@(d.InMonth ? "" : "out") @(d.IsToday ? "now" : "")">
+                    @if (d.Certified)
+                    {
+                        <span class="st" role="img" aria-label="@d.Date.ToString("M/d") 인증함">@d.Date.Day</span>
+                    }
+                    else
+                    {
+                        @d.Date.Day
+                    }
+                </div>
+            }
+            <div class="res">
+                <div>
+                    @row.Title
+                    @if (row.Detail is not null)
+                    {
+                        <br /><span class="@(row.Alert ? "bad" : "mute")">@row.Detail</span>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <p class="small mute">도장은 인증한 날입니다. 새벽 2시 전에 올린 사진은 전날 인증으로 셉니다.</p>
+
+    @if (ledger is not null && ledger.Charges.Any(c => c.Remaining > 0))
+    {
+        <h2>처리할 벌금</h2>
+        <ul>
+            @foreach (var c in ledger.Charges.Where(c => c.Remaining > 0))
+            {
+                <li>
+                    <div>@ChargeName(c)</div>
+                    <span class="@(c.Status == ChargeStatus.Unpaid ? "bad" : "mute")">@SettlementMessage.Won(c.Remaining) @MonthCalendar.Label(c.Status)</span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (isMe)
+    {
+        <h2>내 휴독권</h2>
+        <ul>
+            @foreach (var p in myPasses)
+            {
+                var status = p.StatusAt(now);
+                <li>
+                    <div>
+                        <b>@(p.Weeks)주 휴독권</b>
+                        <span class="small mute">
+                            @p.Reason
+                            @if (status == RestPassStatus.Unused && p.ExpiresOn is { } last)
+                            {
+                                <text> · @last.ToString("yyyy-MM-dd")까지 신청</text>
+                            }
+                            @if (p.StartWeek is { } start)
+                            {
+                                <br />
+                                <text>@StatusName(status) · @start.Monday.ToString("M/d") ~ @p.EndWeek!.Value.Monday.ToString("M/d") 새벽 2시</text>
+                            }
+                        </span>
+                    </div>
+                    @if (status == RestPassStatus.Unused)
+                    {
+                        <a class="btn main" href="/rest/@p.Id">사용하기</a>
+                    }
+                    else if (status == RestPassStatus.Scheduled)
+                    {
+                        <form method="post" action="/actions/rest/cancel">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="passId" value="@p.Id" />
+                            <button>신청 취소</button>
+                        </form>
+                    }
+                </li>
+            }
+            @if (myPasses.Count == 0)
+            {
+                <li class="mute">사용할 수 있는 휴독권이 없어요.</li>
+            }
+        </ul>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private string? Who { get; set; }
+    [SupplyParameterFromQuery] private string? Month { get; set; }
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+
+    private DateTimeOffset now;
+    private DateOnly shown, earliest, latest;
+    private Member? person;
+    private bool isMe;
+    private int count;
+    private string? restText;
+    private MemberLedger? ledger;
+    private IReadOnlyList<RestPass> myPasses = [];
+    private IReadOnlyList<CalendarRow> rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        now = Clock.GetUtcNow();
+        var target = Who is null || Who == Viewer.Member.UserId ? Viewer.Member : await Store.FindActiveMemberAsync(Who) ?? Viewer.Member;
+        isMe = target.UserId == Viewer.Member.UserId;
+
+        var today = CertCalendar.DayOf(now);
+        var thisMonth = new DateOnly(today.Year, today.Month, 1);
+        (earliest, latest) = (thisMonth.AddMonths(-24), thisMonth.AddMonths(3));
+        shown = DateOnly.TryParseExact(Month + "-01", "yyyy-MM-dd", out var m) && m >= earliest && m <= latest ? m : thisMonth;
+
+        var week = CertWeek.At(now);
+        var weeks = MonthCalendar.WeeksOf(shown);
+        var events = Store.ListCertificationsAsync(weeks[0], weeks[^1]);
+        var counts = Store.CountCertificationsAsync(week);
+        var passes = isMe ? Store.ListPassesWithAnnualAsync(target.UserId, now) : Store.ListPassesAsync(target.UserId);
+        var groupRests = Store.ListGroupRestWeeksAsync();
+        var settlements = Store.FindSettlementsAsync(weeks);
+        var ownLedger = isMe ? Store.GetLedgerAsync(target.UserId) : null;
+        await Task.WhenAll(events, counts, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
+
+        person = target;
+        ledger = ownLedger is null ? null : await ownLedger;
+        count = (await counts).GetValueOrDefault(person.UserId);
+        restText = RestText.For(person.UserId, week, await passes, await groupRests);
+        rows = MonthCalendar.Build(shown, person.UserId, await events, await passes, await groupRests, await settlements, ledger, Rules, now);
+        if (isMe)
+        {
+            myPasses = [.. (await passes).Where(p => p.StatusAt(now) is not (RestPassStatus.Revoked or RestPassStatus.Expired))
+                .OrderBy(p => p.StatusAt(now)).ThenBy(p => p.GrantedAt)];
+        }
+    }
+
+    private string MonthLink(int step)
+    {
+        var target = shown.AddMonths(step);
+        if (target < earliest || target > latest) target = shown;
+        return $"/?month={target:yyyy-MM}{(isMe ? "" : $"&who={Uri.EscapeDataString(person!.UserId)}")}#cal";
+    }
+
+    private string? DoneText => Done switch
+    {
+        "paid" => "냈다고 표시했어요. 통장에서 입금이 확인되면 납부 완료로 바뀌어요.",
+        "rest" => "휴독을 신청했어요.",
+        "rest-cancelled" => "휴독 신청을 취소했어요.",
+        _ => null
+    };
+
+    private static string StatusName(RestPassStatus status) => status switch
+    {
+        RestPassStatus.Scheduled => "사용 예정",
+        RestPassStatus.InUse => "사용 중",
+        _ => "사용 완료"
+    };
+
+    internal static string ChargeName(Charge c) =>
+        c.Week is { } w ? $"{w.Monday:M/d} ~ {w.AddWeeks(1).Monday:M/d}" : "이전 미납액";
+}

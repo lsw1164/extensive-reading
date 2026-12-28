@@ -1,0 +1,38 @@
+@page "/paid"
+@inject ClubStore Store
+@inject Viewer Viewer
+
+<PageTitle>냈어요</PageTitle>
+@if (ledger is null)
+{
+    return; // Blazor renders once before the data arrives.
+}
+<main class="wrap end">
+    @if (ledger.Unpaid == 0)
+    {
+        <h1 class="ask">낼 벌금이 없어요</h1>
+        <a class="btn" href="/">돌아가기</a>
+    }
+    else
+    {
+        <h1 class="ask">@SettlementMessage.Won(ledger.Outstanding)을 입금하셨나요?</h1>
+        <ul>
+            @foreach (var c in ledger.Charges.Where(c => c.Remaining > 0))
+            {
+                <li><div>@Home.ChargeName(c)</div>@SettlementMessage.Won(c.Remaining)</li>
+            }
+        </ul>
+        <p class="small mute">통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>
+        <form method="post" action="/actions/paid" class="act">
+            <AntiforgeryToken />
+            <a class="btn" href="/">아니요</a>
+            <button class="main">네, 냈어요</button>
+        </form>
+    }
+</main>
+
+@code {
+    private MemberLedger? ledger;
+
+    protected override async Task OnInitializedAsync() => ledger = await Store.GetLedgerAsync(Viewer.Member.UserId);
+}
