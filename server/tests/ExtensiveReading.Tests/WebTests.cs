@@ -744,10 +744,10 @@ public sealed class WebTests : IDisposable
 
         string Text(string html) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " "), @"\s+", " ");
         var page = Text(await Html(op, "/ops"));
-        Assert.Contains("벌금 24,000원 입금 18,000원 면책 2,000원 미리 낸 돈 1,000원 남음 5,000원", page);
-        Assert.Contains("낼 돈이 남은 멤버 1명 멤버 입금 남음 멤버1 실명 없음 · 벌금 12,000원 · 면책 2,000원 5,000원 5,000원", page);
+        Assert.Contains("벌금 22,000원 입금 18,000원 미리 낸 돈 1,000원 남음 5,000원 벌금은 면책한 2,000원을 뺀 금액이에요.", page);
+        Assert.Contains("낼 돈이 남은 멤버 1명 멤버 입금 남음 멤버1 실명 없음 · 벌금 10,000원 · 면책 2,000원 5,000원 5,000원", page);
         Assert.Contains("모두 낸 멤버 1명 멤버 입금 남음 멤버2 실명 없음 · 벌금 12,000원 13,000원 0원", page);
-        Assert.Contains("벌금 12,000원 입금 5,000원 면책 2,000원 남음 5,000원", Text(await Html(op, "/ops/member/1")));
+        Assert.Contains("벌금 10,000원 입금 5,000원 남음 5,000원 벌금은 면책한 2,000원", Text(await Html(op, "/ops/member/1")));
     }
 
     [EmulatorFact]

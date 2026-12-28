@@ -1,10 +1,10 @@
 <dl class="sums">
-    <div><dt>벌금</dt><dd>@SettlementMessage.Won(Charged)</dd></div>
+    <div><dt>벌금</dt><dd>@SettlementMessage.Won(Charged - Waived)</dd></div>
     <div><dt>입금</dt><dd>@SettlementMessage.Won(Received)</dd></div>
-    @if (Waived > 0) { <div><dt>면책</dt><dd>@SettlementMessage.Won(Waived)</dd></div> }
     @if (Credit > 0) { <div><dt>미리 낸 돈</dt><dd>@SettlementMessage.Won(Credit)</dd></div> }
     <div><dt>남음</dt><dd class="@(Outstanding > 0 ? "bad" : null)">@SettlementMessage.Won(Outstanding)</dd></div>
 </dl>
+@if (Waived > 0) { <p class="small mute">벌금은 면책한 @SettlementMessage.Won(Waived)을 뺀 금액이에요.</p> }
 
 @code {
     [Parameter] public long Charged { get; set; }
