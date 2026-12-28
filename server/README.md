@@ -1,6 +1,6 @@
 # 새 독서 인증 앱 (.NET 10)
 
-기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. 아직 배포하지 않았다.
+기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. `extensive-reading-dev`에 배포했고 운영 프로젝트에는 아직 배포하지 않았다.
 
 - `src/ExtensiveReading.Core`: 날짜와 주차, 집계, 휴독권, 정산, 벌금 장부. 외부 의존이 없다.
 - `src/ExtensiveReading.Data`: Firestore 저장. 기존 `users`, `cert_events`는 읽기만 한다.
@@ -44,3 +44,13 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 ./test.sh       # 전체. Firestore 에뮬레이터를 켜고 끝나면 끈다 (gcloud, Java 필요)
 dotnet test     # 에뮬레이터가 필요한 테스트는 건너뛴다
 ```
+
+## 배포
+
+`.github/workflows/server.yml`이 테스트를 통과한 코드를 배포한다. `dev` 브랜치는 `extensive-reading-dev`로, `main` 브랜치는 `extensive-reading-prod`로 간다. 직접 배포할 때는 이렇게 한다.
+
+```bash
+./deploy.sh extensive-reading-dev
+```
+
+Docker는 필요 없다. .NET SDK가 이미지를 만들어 Artifact Registry에 올린다. Cloud Run의 환경 변수와 비밀값(Secret Manager)은 배포할 때 바뀌지 않는다.
