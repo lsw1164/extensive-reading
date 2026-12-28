@@ -53,5 +53,5 @@ li>details{flex-basis:100%;border:0}
 .bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:6px;padding-bottom:6px}
 .bar:not(:has(>:not([hidden]))){display:none}
 .bar span{margin-right:auto}
-.bar button{font-size:14px}
+.bar button{font-size:14px;padding:8px 10px;white-space:nowrap}
 #login{margin-top:20px}
