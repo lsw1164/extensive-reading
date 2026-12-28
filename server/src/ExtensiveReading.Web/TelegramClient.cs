@@ -13,16 +13,22 @@ public sealed record InlineButton(
 public sealed class TelegramClient(HttpClient http, AppSettings settings)
 {
     /// <param name="buttons">One per row, so long labels are not cut off on phones.</param>
-    public async Task SendToGroupAsync(string text, IReadOnlyList<InlineButton>? buttons, CancellationToken ct)
-    {
-        object Body(string chatId) => buttons is null
-            ? new { chat_id = chatId, text }
-            : new { chat_id = chatId, text, reply_markup = new { inline_keyboard = buttons.Select(b => new[] { b }) } };
+    public Task SendToGroupAsync(string text, IReadOnlyList<InlineButton>? buttons, CancellationToken ct) => SendAsync(chatId => buttons is null
+        ? new { chat_id = chatId, text }
+        : new { chat_id = chatId, text, reply_markup = new { inline_keyboard = buttons.Select(b => new[] { b }) } }, ct);
 
-        var reply = await CallAsync("sendMessage", Body(settings.GroupChatId), ct);
+    /// <summary>Answers one message, without a sound for the rest of the group.</summary>
+    public Task ReplyInGroupAsync(long messageId, string text, CancellationToken ct) => SendAsync(chatId => new
+    {
+        chat_id = chatId, text, disable_notification = true, reply_parameters = new { message_id = messageId, allow_sending_without_reply = true }
+    }, ct);
+
+    private async Task SendAsync(Func<string, object> body, CancellationToken ct)
+    {
+        var reply = await CallAsync("sendMessage", body(settings.GroupChatId), ct);
         if (!reply.Ok && reply.Parameters?.MigrateToChatId is { } newId)
         {
-            reply = await CallAsync("sendMessage", Body(newId.ToString()), ct);
+            reply = await CallAsync("sendMessage", body(newId.ToString()), ct);
         }
 
         reply.ThrowIfFailed("sendMessage");

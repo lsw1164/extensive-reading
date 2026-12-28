@@ -87,6 +87,37 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         return [.. snap.Documents.Select(d => new CertEvent(d.GetValue<string>("user_id"), d.GetValue<DateTimeOffset>("telegram_date")))];
     }
 
+    /// <summary>Saves a photo as a certification and its sender as a member. False when it, or its album, was already saved.</summary>
+    public async Task<bool> SaveCertificationAsync(PostedPhoto photo, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var name = string.Join(" ", new[] { photo.FirstName, photo.LastName }.Where(n => !string.IsNullOrWhiteSpace(n)));
+        if (name == "") name = photo.Username ?? $"user_{photo.UserId}";
+
+        var user = db.Collection(DbPaths.Users).Document(photo.UserId);
+        var member = new Dictionary<string, object?>
+        {
+            ["user_id"] = photo.UserId, ["chat_id"] = chatId, ["display_name"] = name, ["username"] = photo.Username,
+            ["first_name"] = photo.FirstName, ["last_name"] = photo.LastName, ["is_active"] = true, ["updated_at"] = now
+        };
+        if (!(await user.GetSnapshotAsync(ct)).Exists) member["joined_at"] = member["created_at"] = now;
+        await user.SetAsync(member, SetOptions.MergeAll, ct);
+
+        var id = $"tg_{chatId}_{(photo.AlbumId is { } album ? "album_" + album : photo.MessageId)}";
+        try
+        {
+            await db.Collection(DbPaths.CertEvents).Document(id).CreateAsync(new Dictionary<string, object?>
+            {
+                ["event_id"] = id, ["chat_id"] = chatId, ["message_id"] = photo.MessageId, ["user_id"] = photo.UserId, ["user_name"] = name,
+                ["caption"] = photo.Caption, ["photo_file_id"] = photo.FileId, ["telegram_date"] = photo.At, ["created_at"] = now
+            }, ct);
+            return true;
+        }
+        catch (RpcException e) when (e.StatusCode == StatusCode.AlreadyExists)
+        {
+            return false;
+        }
+    }
+
     // Settlement
 
     public async Task<Settlement?> FindSettlementAsync(CertWeek week, CancellationToken ct = default)
@@ -364,3 +395,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         }
     }
 }
+
+/// <summary>A photo as Telegram delivered it.</summary>
+public sealed record PostedPhoto(
+    string UserId, string? FirstName, string? LastName, string? Username, long MessageId, string? AlbumId, string FileId, string Caption, DateTimeOffset At);

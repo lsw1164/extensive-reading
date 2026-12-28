@@ -35,6 +35,7 @@ services.AddHttpClient<TelegramClient>();
 services.AddScoped<WeeklySettlementJob>();
 services.AddScoped<GroupNotices>();
 services.AddScoped<PaymentReports>();
+services.AddScoped<CertReceipts>();
 services.AddScoped<OperatorActions>();
 services.AddSingleton<Flash>();
 services.AddScoped<TelegramUpdateHandler>();

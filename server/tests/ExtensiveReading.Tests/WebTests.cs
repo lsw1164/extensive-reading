@@ -788,4 +788,49 @@ public sealed class WebTests : IDisposable
         Assert.Equal((0L, 0L), (ledger.Outstanding, ledger.Credit));
         Assert.Contains("그 주의 벌금 이하", await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", "2000"), ("reason", "휴독")));
     }
+
+    private Task<HttpResponseMessage> PostPhoto(long id, string kst, long user = 1, string? album = null, long chat = -100777, bool bot = false, bool photo = true) =>
+        Post("/telegram/webhook", "X-Telegram-Bot-Api-Secret-Token", "hook", new
+        {
+            update_id = id,
+            message = new
+            {
+                message_id = id, date = DateTimeOffset.Parse(kst + "+09:00").ToUnixTimeSeconds(), chat = new { id = chat }, media_group_id = album,
+                from = new { id = user, is_bot = bot, first_name = "책", last_name = "벌레" }, photo = photo ? new[] { new { file_id = "small" }, new { file_id = "large" } } : null
+            }
+        });
+
+    [EmulatorFact]
+    public async Task A_photo_is_saved_and_answered_with_its_day()
+    {
+        (await PostPhoto(10, "2027-01-11T21:00")).EnsureSuccessStatusCode();
+        await PostPhoto(10, "2027-01-11T21:00"); // Telegram sends it again.
+        await PostPhoto(11, "2027-01-11T22:00");
+        await PostPhoto(12, "2027-01-13T01:30");
+        await PostPhoto(13, "2027-01-13T09:00", album: "a");
+        await PostPhoto(14, "2027-01-13T09:00", album: "a");
+
+        Assert.Equal([
+            "✅ 1월 11일(월) 인증 완료!\n이번 주 1/3회",
+            "✅ 1월 11일(월)은 이미 인증됐어요.\n이번 주 1/3회",
+            "✅ 1월 12일(화) 인증 완료!\n이번 주 2/3회\n새벽 2시까지 올린 사진은 전날 인증으로 세요.",
+            "✅ 1월 13일(수) 인증 완료!\n이번 주 3/3회 · 목표 달성 🎉"
+        ], Notices);
+        Assert.Equal(10, (long)telegram.Calls[0].Body["reply_parameters"]!["message_id"]!);
+        Assert.Equal("책 벌레", Assert.Single(await Store.ListActiveMembersAsync()).Name);
+        Assert.Equal(3, (await Store.CountCertificationsAsync(Week))["1"]);
+    }
+
+    [EmulatorFact]
+    public async Task Other_messages_are_not_certifications()
+    {
+        foreach (var r in new[] { await PostPhoto(1, "2027-01-11T21:00", photo: false), await PostPhoto(2, "2027-01-11T21:00", chat: -100888), await PostPhoto(3, "2027-01-11T21:00", bot: true) })
+            r.EnsureSuccessStatusCode();
+        Assert.Empty(telegram.Calls);
+        Assert.Empty(await Store.ListActiveMembersAsync());
+
+        telegram.Down = true;
+        (await PostPhoto(4, "2027-01-11T21:00")).EnsureSuccessStatusCode();
+        Assert.Equal(1, (await Store.CountCertificationsAsync(Week))["1"]);
+    }
 }
