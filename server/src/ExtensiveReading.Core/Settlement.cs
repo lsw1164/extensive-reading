@@ -44,7 +44,7 @@ public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOn
                 : count >= rules.WeeklyTarget ? WeekOutcome.TargetMet
                 : rules.ExemptFirstWeek && m.JoinedAt is { } joined && CertWeek.At(joined) >= week ? WeekOutcome.FirstWeek
                 : WeekOutcome.Fined;
-            var fine = outcome == WeekOutcome.Fined ? (rules.WeeklyTarget - count) * rules.FinePerMiss : 0;
+            var fine = outcome == WeekOutcome.Fined ? rules.Fines.For(count) : 0;
             return new WeekResult(m.UserId, m.Name, count, outcome, fine);
         });
 

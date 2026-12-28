@@ -17,7 +17,7 @@ public static class SettlementMessage
         var header = $"""
             💰 지난주 벌금 정산
             기간: {week.Monday:MM-dd} 02:01 ~ {week.AddWeeks(1).Monday:MM-dd} 02:00
-            기준: 주 {rules.WeeklyTarget}회 / 미달 1회당 {Won(rules.FinePerMiss)}
+            기준: 주 {rules.WeeklyTarget}회 / {FineRule(rules.Fines)}
             """;
         if (bankThrough is { } through) header += $"\n통장 반영: {CertCalendar.ToKst(through):MM-dd HH:mm}까지";
         if (settlement.Results.Count == 0) return [$"{header}\n\n정산할 멤버가 없어요."];
@@ -41,6 +41,10 @@ public static class SettlementMessage
         messages.Add(current);
         return messages;
     }
+
+    private static string FineRule(FineSchedule fines) => fines.IsFlat
+        ? $"미달 1회당 {Won(fines.Steps[0])}"
+        : "벌금 " + string.Join(", ", Enumerable.Range(0, fines.Target).Select(count => $"{count}회 {Won(fines.For(count))}"));
 
     public static string Won(long amount) => amount.ToString("N0", CultureInfo.InvariantCulture) + "원";
 

@@ -1,13 +1,25 @@
 @page "/ops"
 @attribute [Authorize(Policy = "operator")]
 @inject ClubStore Store
+@inject BankStore BankStore
 
 <PageTitle>납부</PageTitle>
 <OpsTabs Current="pay" />
 <main class="wrap end">
     @if (rows is not null)
     {
+        <FlashMessage Done="@Done" Problem="@Problem" />
         <h2>전체</h2>
+        <p class="small mute">@(start is { } from ? $"{from:yyyy.M.d}부터 계산한 금액이에요." : "계산 시작일이 없어서 모든 기록을 더한 금액이에요.")</p>
+        <details>
+            <summary>계산 시작일 @(start is null ? "정하기" : "바꾸기")</summary>
+            <OpsForm Action="start" Button="이 날부터 계산하기">
+                <label for="start">시작일 (월요일)</label>
+                @* min is a Monday, so step 7 allows only Mondays. *@
+                <input id="start" name="start" type="date" min="2024-01-01" step="7" value="@start?.ToString("yyyy-MM-dd")" required />
+                <p class="small mute">그 전의 벌금, 면책, 입금은 바로 계산에서 빠져요. 기록은 지우지 않으니 날짜를 되돌리면 다시 나와요. 받아야 할 이전 벌금은 멤버 화면의 시작 미납액으로 넣으세요.</p>
+            </OpsForm>
+        </details>
         <LedgerSums Charged="Sum(l => l.Charged)" Received="Sum(l => l.Received)" Waived="Sum(l => l.Waived)" Outstanding="Sum(l => l.Outstanding)" Credit="Sum(l => l.Credit)" />
         @foreach (var (title, people) in new[] { ("낼 돈이 남은 멤버", rows.Where(r => r.Ledger.Outstanding > 0).ToList()), ("모두 낸 멤버", rows.Where(r => r.Ledger.Outstanding == 0).ToList()) })
         {
@@ -35,14 +47,19 @@
 </main>
 
 @code {
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    [SupplyParameterFromQuery] private string? Problem { get; set; }
+
+    private DateOnly? start;
     private List<(MemberAccount Member, MemberLedger Ledger)>? rows;
 
     private long Sum(Func<MemberLedger, long> value) => rows!.Sum(r => value(r.Ledger));
 
     protected override async Task OnInitializedAsync()
     {
-        var (accounts, ledgers) = (Store.ListAccountsAsync(), Store.ListLedgersAsync());
-        await Task.WhenAll(accounts, ledgers);
+        var (accounts, ledgers, state) = (Store.ListAccountsAsync(), Store.ListLedgersAsync(), BankStore.GetStateAsync());
+        await Task.WhenAll(accounts, ledgers, state);
+        start = (await state)?.Start;
         var byUser = await ledgers;
         rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && (l.Charged > 0 || l.Received > 0)).Select(a => (a, byUser[a.Id]))
             .OrderByDescending(r => r.a.IsActive).ThenByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding).ThenBy(r => r.a.Name, StringComparer.Ordinal)];

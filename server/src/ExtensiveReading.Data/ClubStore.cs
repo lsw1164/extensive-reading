@@ -17,6 +17,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     private CollectionReference PassEvents => db.Collection(DbPaths.RestPassEvents);
     private CollectionReference Profiles => db.Collection(DbPaths.MemberProfiles);
     private CollectionReference Operators => db.Collection(DbPaths.Operators);
+    private DocumentReference BankState => db.Document(DbPaths.BankState);
     private CollectionReference GroupRests => db.Collection(DbPaths.GroupRestWeeks);
 
     // Members and certifications
@@ -173,8 +174,9 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     {
         var entries = EntriesOf(userId).GetSnapshotAsync(ct);
         var claim = Claims.Document(userId).GetSnapshotAsync(ct);
-        await Task.WhenAll(entries, claim);
-        return BuildLedger(userId, await entries, await claim);
+        var state = BankState.GetSnapshotAsync(ct);
+        await Task.WhenAll(entries, claim, state);
+        return BuildLedger(userId, await entries, await claim, await state);
     }
 
     /// <summary>Every member's ledger that has any entry.</summary>
@@ -182,10 +184,12 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     {
         var entries = Entries.GetSnapshotAsync(ct);
         var claims = Claims.GetSnapshotAsync(ct);
-        await Task.WhenAll(entries, claims);
+        var state = BankState.GetSnapshotAsync(ct);
+        await Task.WhenAll(entries, claims, state);
+        var start = Mapping.ToStart(await state);
         var claimed = (await claims).Documents.ToDictionary(d => d.Id, d => d.GetValue<List<string>>("charge_ids"));
         return (await entries).Documents.Select(Mapping.ToEntry).GroupBy(e => e.UserId)
-            .ToDictionary(g => g.Key, g => MemberLedger.Build(g.Key, g, claimed.GetValueOrDefault(g.Key)));
+            .ToDictionary(g => g.Key, g => MemberLedger.Build(g.Key, g, claimed.GetValueOrDefault(g.Key), start));
     }
 
     /// <summary>The raw records, newest first, voided ones included.</summary>
@@ -276,7 +280,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     internal async Task<(IReadOnlyList<LedgerEntry> Entries, MemberLedger Ledger)> ReadEntriesAsync(Transaction tx, string userId)
     {
         var entries = await tx.GetSnapshotAsync(EntriesOf(userId));
-        return ([.. entries.Documents.Select(Mapping.ToEntry)], BuildLedger(userId, entries, await tx.GetSnapshotAsync(Claims.Document(userId))));
+        return ([.. entries.Documents.Select(Mapping.ToEntry)], BuildLedger(userId, entries, await tx.GetSnapshotAsync(Claims.Document(userId)), await tx.GetSnapshotAsync(BankState)));
     }
 
     /// <summary>When each member last said they paid, for reports not yet cleared.</summary>
@@ -378,10 +382,10 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     private Query PassesOf(string userId) => Passes.WhereEqualTo("user_id", userId);
 
     private async Task<MemberLedger> ReadLedgerAsync(Transaction tx, string userId) =>
-        BuildLedger(userId, await tx.GetSnapshotAsync(EntriesOf(userId)), await tx.GetSnapshotAsync(Claims.Document(userId)));
+        BuildLedger(userId, await tx.GetSnapshotAsync(EntriesOf(userId)), await tx.GetSnapshotAsync(Claims.Document(userId)), await tx.GetSnapshotAsync(BankState));
 
-    private static MemberLedger BuildLedger(string userId, QuerySnapshot entries, DocumentSnapshot claim) =>
-        MemberLedger.Build(userId, entries.Documents.Select(Mapping.ToEntry), claim.Exists ? claim.GetValue<List<string>>("charge_ids") : null);
+    private static MemberLedger BuildLedger(string userId, QuerySnapshot entries, DocumentSnapshot claim, DocumentSnapshot state) =>
+        MemberLedger.Build(userId, entries.Documents.Select(Mapping.ToEntry), claim.Exists ? claim.GetValue<List<string>>("charge_ids") : null, Mapping.ToStart(state));
 
     private async Task CreateAsync(LedgerEntry entry, string duplicateMessage, CancellationToken ct)
     {

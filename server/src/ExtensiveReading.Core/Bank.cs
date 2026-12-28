@@ -115,7 +115,7 @@ public enum BankStatus { Withdrawal, BeforeStart, Review, Matched, NotFine }
 public sealed record BankTransaction(
     string Id, DateTimeOffset At, long Amount, string Payer, BankStatus Status, string? UserId, string? EntryId, string? Reason, bool Hold, int Attempts);
 
-/// <param name="Start">Deposits before this day are never counted as fine payments.</param>
+/// <param name="Start">The calculation starts on this Monday: earlier fines, waivers and deposits are kept but not counted.</param>
 public sealed record BankState(DateOnly Start, string? Account, DateTimeOffset? Through);
 
 public static class BankRules

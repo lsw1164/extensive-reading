@@ -20,9 +20,12 @@ internal static class Mapping
             known is not null && known.TryGetValue<List<string>>("payer_names", out var names) ? names : []);
     }
 
+    /// <summary>Reads the calculation start from the bank state.</summary>
+    public static DateOnly? ToStart(DocumentSnapshot d) => Text(d, "start") is { } start ? DateOnly.ParseExact(start, "yyyy-MM-dd") : null;
+
     public static Dictionary<string, object?> From(LedgerEntry e) => new()
     {
-        ["user_id"] = e.UserId, ["kind"] = e.Kind.ToString(), ["amount"] = e.Amount, ["at"] = e.At, ["by"] = e.By,
+        ["user_id"] = e.UserId, ["kind"] = e.Kind.ToString(), ["amount"] = e.Amount, ["at"] = e.At, ["paid_at"] = e.PaidAt, ["by"] = e.By,
         ["week"] = e.Week?.ToString(), ["charge_id"] = e.ChargeId, ["note"] = e.Note, ["voided_at"] = e.VoidedAt, ["voided_by"] = e.VoidedBy
     };
 
@@ -31,7 +34,7 @@ internal static class Mapping
         Id = d.Id, UserId = d.GetValue<string>("user_id"), Kind = Enum.Parse<EntryKind>(d.GetValue<string>("kind")),
         Amount = d.GetValue<long>("amount"), At = d.GetValue<DateTimeOffset>("at"), By = d.GetValue<string>("by"),
         Week = Week(d, "week"), ChargeId = Text(d, "charge_id"), Note = Text(d, "note"),
-        VoidedAt = Time(d, "voided_at"), VoidedBy = Text(d, "voided_by")
+        PaidAt = Time(d, "paid_at"), VoidedAt = Time(d, "voided_at"), VoidedBy = Text(d, "voided_by")
     };
 
     public static Dictionary<string, object?> From(RestPass p) => new()

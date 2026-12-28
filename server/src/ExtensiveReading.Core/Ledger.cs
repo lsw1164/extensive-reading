@@ -14,6 +14,9 @@ public sealed record LedgerEntry
     /// <summary>Won, always positive.</summary>
     public required long Amount { get; init; }
     public required DateTimeOffset At { get; init; }
+
+    /// <summary>For a payment found in the bank statement, when the money arrived. <see cref="At"/> is when it was recorded.</summary>
+    public DateTimeOffset? PaidAt { get; init; }
     public required string By { get; init; }
     public CertWeek? Week { get; init; }
 
@@ -24,6 +27,14 @@ public sealed record LedgerEntry
     public string? VoidedBy { get; init; }
 
     public bool IsCharge => Kind is EntryKind.Fine or EntryKind.OpeningBalance;
+
+    /// <summary>Whether this belongs to the calculation that starts on this day. An opening balance is what was owed at the start, so it always does.</summary>
+    public bool CountsFrom(DateOnly start) => Kind switch
+    {
+        EntryKind.OpeningBalance => true,
+        EntryKind.Payment => DateOnly.FromDateTime(CertCalendar.ToKst(PaidAt ?? At)) >= start,
+        _ => Week is not { } week || week.Monday >= start
+    };
 
     public static string FineId(CertWeek week, string userId) => $"fine_{week}_{userId}";
 
@@ -39,9 +50,9 @@ public sealed record LedgerEntry
         Id = OpeningId(userId), UserId = userId, Kind = EntryKind.OpeningBalance, Amount = Positive(amount), At = now, By = by
     };
 
-    public static LedgerEntry Payment(string id, string userId, long amount, string by, DateTimeOffset now, string? note = null) => new()
+    public static LedgerEntry Payment(string id, string userId, long amount, string by, DateTimeOffset now, string? note = null, DateTimeOffset? paidAt = null) => new()
     {
-        Id = id, UserId = userId, Kind = EntryKind.Payment, Amount = Positive(amount), At = now, By = by, Note = note
+        Id = id, UserId = userId, Kind = EntryKind.Payment, Amount = Positive(amount), At = now, By = by, Note = note, PaidAt = paidAt
     };
 
     private static long Positive(long amount) =>
@@ -72,9 +83,10 @@ public sealed record MemberLedger(string UserId, IReadOnlyList<Charge> Charges, 
     public long Unpaid => Outstanding - AwaitingConfirmation;
 
     /// <param name="claimedChargeIds">Charges the member says they have paid.</param>
-    public static MemberLedger Build(string userId, IEnumerable<LedgerEntry> entries, IEnumerable<string>? claimedChargeIds = null)
+    /// <param name="start">Fines, waivers and payments from before this day are left out. Null counts everything.</param>
+    public static MemberLedger Build(string userId, IEnumerable<LedgerEntry> entries, IEnumerable<string>? claimedChargeIds = null, DateOnly? start = null)
     {
-        var live = entries.Where(e => e.UserId == userId && e.VoidedAt is null).ToList();
+        var live = entries.Where(e => e.UserId == userId && e.VoidedAt is null && (start is null || e.CountsFrom(start.Value))).ToList();
         var claimed = claimedChargeIds?.ToHashSet() ?? [];
         var waivers = live.Where(e => e.Kind == EntryKind.Waiver).GroupBy(e => e.ChargeId!).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
         var credit = live.Where(e => e.Kind == EntryKind.Payment).Sum(e => e.Amount);

@@ -37,4 +37,17 @@ public class SettlementTests
     public void Unfinished_week_is_refused() =>
         Assert.Throws<RuleViolationException>(() => Settlement.Calculate(Week, [], new Dictionary<string, int>(), [],
             new HashSet<CertWeek>(), new ClubRules(), Week.End.AddSeconds(-1)));
+
+    [Fact]
+    public void Fine_follows_the_schedule()
+    {
+        Assert.Equal([6000, 4000, 2000, 0, 0], Enumerable.Range(0, 5).Select(new ClubRules().Fines.For));
+        Assert.Equal([6000, 3000, 1000, 0, 0], Enumerable.Range(0, 5).Select(new FineSchedule(3000, 2000, 1000).For));
+
+        var stepped = new ClubRules { Fines = new FineSchedule(3000, 2000, 1000) };
+        var settlement = Settlement.Calculate(Week, [new Member("u", "n")], new Dictionary<string, int> { ["u"] = 1 }, [], new HashSet<CertWeek>(), stepped, Week.End);
+        Assert.Equal(3000, Assert.Single(settlement.Results).Fine);
+        Assert.Contains("기준: 주 3회 / 벌금 0회 6,000원, 1회 3,000원, 2회 1,000원",
+            ExtensiveReading.Web.SettlementMessage.Build(settlement, new Dictionary<string, MemberLedger> { ["u"] = MemberLedger.Build("u", []) }, [], stepped)[0]);
+    }
 }

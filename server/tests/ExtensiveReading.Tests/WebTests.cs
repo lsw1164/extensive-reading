@@ -514,7 +514,7 @@ public sealed class WebTests : IDisposable
         var op = await Operator();
         await Do(op, "names", "1", ("real", "김하늘"), ("payers", ""));
         await Do(op, "names", "2", ("real", "박나무"), ("payers", ""));
-        await Bank(op, "bank-start", ("start", "2027-01-11"));
+        await Deposits.SetStartAsync(new DateOnly(2027, 1, 11), "9", Week.End);
         telegram.Calls.Clear();
         return op;
     }
@@ -567,10 +567,11 @@ public sealed class WebTests : IDisposable
     public async Task Money_from_before_the_opening_balance_waits_but_operators_pay_like_anyone()
     {
         var op = await BankReady();
+        await SetStart(op, "2027-01-04");
         await Do(op, "opening", "1", ("amount", "4000"));
         await Do(op, "names", "9", ("real", "운영자"), ("payers", ""));
         await RunJob("?week=2027-01-04");
-        var page = await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00",
+        var page = await Upload(op, BankTests.Csv("2027.01.04", "2027.01.18 06:00:00",
             Deposit("2027.01.12 10:00:00", "2,000", "2,000", "김하늘"), Deposit("2027.01.13 10:00:00", "2,000", "4,000", "운영자")));
         Assert.Contains("시작 미납액을 등록하기 전", page);
         Assert.Equal("✅ 멤버9 님의 벌금 2,000원 납부가 확인됐어요.", Assert.Single(Notices, n => n.StartsWith('✅')));
@@ -614,8 +615,59 @@ public sealed class WebTests : IDisposable
         Assert.Contains("빠지는 기간", await Upload(op, BankTests.Csv("2027.01.15", "2027.01.18 06:00:00")));
         Assert.Contains("다른 계좌", await Upload(op, BankTests.Csv("2027.01.14", "2027.01.18 06:00:00").Replace("0000,,요청", "1111,,요청")));
         Assert.Contains("CSV", await Upload(op, "PK not a statement"));
-        Assert.Contains("더 이른 날", await Bank(op, "bank-start", ("start", "2027-01-12")));
         Assert.Equal(DateTimeOffset.Parse("2027-01-14T06:00+09:00"), (await Deposits.GetStateAsync())!.Through);
+    }
+
+    private static async Task<string> SetStart(HttpClient op, string monday) =>
+        await Html(op, (await Submit(op, "/ops", "/actions/ops/start", ("start", monday))).Headers.Location!.ToString());
+
+    [EmulatorFact]
+    public async Task Everything_before_the_start_is_left_out_and_comes_back_when_it_moves()
+    {
+        await AddUser("1");
+        await RunJob("?week=2027-01-04");
+        var op = await Operator();
+        await SetStart(op, "2027-01-04");
+        await Do(op, "names", "1", ("real", "김하늘"), ("payers", ""));
+        await Upload(op, BankTests.Csv("2027.01.04", "2027.01.18 06:00:00",
+            Deposit("2027.01.10 10:00:00", "2,000", "2,000", "김하늘"), Deposit("2027.01.10 11:00:00", "3,000", "5,000", "누구지")));
+        await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", "1000"), ("reason", "병원"));
+        async Task<(long, long, long, long)> Sums() => await Store.GetLedgerAsync("1") is var l ? (l.Charged, l.Waived, l.Received, l.Outstanding) : default;
+        Assert.Equal((6000, 1000, 2000, 3000), await Sums());
+
+        Assert.Contains("2027.1.11부터 계산해요", await SetStart(op, "2027-01-11"));
+        Assert.Equal((0, 0, 0, 0), await Sums());
+        Assert.Equal(0, (await Store.ListLedgersAsync())["1"].Charged);
+        Assert.Contains("확인할 입금 0건", await Html(op, "/ops/bank"));
+        Assert.Contains("(계산 제외)", await Html(op, "/ops/member/1"));
+        await RunJob();
+        Assert.Equal((6000, 0, 0, 6000), await Sums());
+        Assert.DoesNotContain("밀린 벌금", Notices[^1]);
+
+        await SetStart(op, "2027-01-04");
+        Assert.Equal((12000, 1000, 2000, 9000), await Sums());
+        Assert.Contains("확인할 입금 1건", await Html(op, "/ops/bank"));
+        Assert.Contains("월요일", await SetStart(op, "2027-01-05") + await Html(op, "/ops"));
+        Assert.Equal(new DateOnly(2027, 1, 4), (await Deposits.GetStateAsync())!.Start);
+    }
+
+    [EmulatorFact]
+    public async Task A_week_before_a_future_start_is_saved_but_not_announced()
+    {
+        await AddUser("1");
+        var op = await Operator();
+        await SetStart(op, "2027-01-25");
+        await RunJob();
+        Assert.Empty(telegram.Calls);
+        Assert.NotNull(await Store.FindSettlementAsync(Week));
+        Assert.Equal(0, (await Store.GetLedgerAsync("1")).Outstanding);
+        Assert.Contains("반영되지 않아요", await Do(op, "pay", "1", ("payment", Guid.NewGuid().ToString()), ("amount", "6000")));
+
+        // The start also applies to people without operator rights: they cannot change it.
+        var member = await SignIn("1");
+        Assert.DoesNotContain("/actions/ops/start", await Html(member, "/"));
+        Assert.NotEqual("/ops", (await Submit(member, "/", "/actions/ops/start", ("start", "2027-01-04"))).Headers.Location?.OriginalString.Split('?')[0]);
+        Assert.Equal(new DateOnly(2027, 1, 25), (await Deposits.GetStateAsync())!.Start);
     }
 
     [EmulatorFact]
@@ -624,7 +676,7 @@ public sealed class WebTests : IDisposable
         var op = await BankReady();
         await Upload(op, BankTests.Csv("2027.01.01", "2027.01.18 06:00:00", Deposit("2027.01.10 10:00:00", "6,000", "6,000", "김하늘")));
         Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Outstanding);
-        await Bank(op, "bank-start", ("start", "2027-01-10"));
+        await SetStart(op, "2027-01-04");
         Assert.Equal(0, (await Store.GetLedgerAsync("1")).Outstanding);
         await RunJob("?week=2027-01-04");
         Assert.Contains("통장 반영: 01-18 06:00까지", Notices[^1]);
@@ -760,7 +812,7 @@ public sealed class WebTests : IDisposable
         await Press(1);
         await Do(op, "opening", "3", ("amount", "4000"));
         await factory.Services.GetRequiredService<FirestoreDb>().Collection(DbPaths.Users).Document("1").UpdateAsync("is_active", false);
-        await Bank(op, "bank-start", ("start", "2027-01-11"));
+        await Deposits.SetStartAsync(new DateOnly(2027, 1, 11), "9", Week.End);
         await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00", Deposit("2027.01.12 10:00:00", "2,000", "2,000", "누구지")));
 
         foreach (var page in new[] { "/ops", "/ops/members", "/ops/bank" })

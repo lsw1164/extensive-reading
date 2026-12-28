@@ -1,6 +1,7 @@
 @page "/ops/member/{UserId}"
 @attribute [Authorize(Policy = "operator")]
 @inject ClubStore Store
+@inject BankStore BankStore
 @inject AppSettings Settings
 @inject TimeProvider Clock
 
@@ -79,7 +80,7 @@
             <details>
                 <summary>시작 미납액 입력</summary>
                 <OpsForm Action="opening" Button="등록하기" User="@UserId">
-                    <label for="opening">이 앱을 쓰기 전에 밀린 금액</label>
+                    <label for="opening">계산 시작일 전부터 밀린 금액</label>
                     <input id="opening" name="amount" inputmode="numeric" required />
                 </OpsForm>
             </details>
@@ -170,7 +171,7 @@
             {
                 <li>
                     <div>
-                        <b>@KindName(e.Kind) @SettlementMessage.Won(e.Amount)@(e.VoidedAt is null ? "" : " (취소됨)")</b>
+                        <b>@KindName(e.Kind) @SettlementMessage.Won(e.Amount)@(e.VoidedAt is not null ? " (취소됨)" : start is { } s && !e.CountsFrom(s) ? " (계산 제외)" : "")</b>
                         <span class="small mute">@CertCalendar.DayOf(e.At).ToString("yyyy-MM-dd")@(e.Week is { } w ? $" · {w.Monday:M/d} 주" : "")@(e.Note is null ? "" : " · " + e.Note) · @Who(e.By)@(e.VoidedBy is null ? "" : $" · 취소 {Who(e.VoidedBy)}")</span>
                     </div>
                     @if (e.VoidedAt is null && e.Kind != EntryKind.Fine)
@@ -193,6 +194,7 @@
     [SupplyParameterFromQuery] private string? Problem { get; set; }
 
     private bool loaded, isOperator;
+    private DateOnly? start;
     private DateTimeOffset now;
     private MemberAccount? account;
     private MemberLedger ledger = MemberLedger.Build("", []);
@@ -216,7 +218,9 @@
             var e = Store.ListEntriesAsync(UserId);
             var p = account.IsActive ? Store.ListPassesWithAnnualAsync(UserId, now) : Store.ListPassesAsync(UserId);
             var o = Store.IsOperatorAsync(UserId);
-            await Task.WhenAll(l, e, p, o);
+            var s = BankStore.GetStateAsync();
+            await Task.WhenAll(l, e, p, o, s);
+            start = (await s)?.Start;
             (ledger, entries, isOperator) = (await l, await e, await o);
             open = [.. ledger.Charges.Where(c => c.Remaining > 0)];
             waivable = [.. ledger.Charges.Where(c => c.Waivable > 0).OrderBy(c => c.Remaining == 0)];

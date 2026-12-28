@@ -12,12 +12,9 @@
         <FlashMessage Done="@Done" Problem="@Problem" />
         @if (state is null)
         {
-            <h2>언제 들어온 돈부터 볼까요?</h2>
-            <p>이 날짜보다 먼저 들어온 입금은 벌금 납부로 처리하지 않아요. 시작 미납액을 등록한 날로 정하면 돼요.</p>
-            <OpsForm Action="bank-start" Button="정하기">
-                <label for="start">시작일</label>
-                <input id="start" name="start" type="date" value="@today.ToString("yyyy-MM-dd")" max="@today.ToString("yyyy-MM-dd")" required />
-            </OpsForm>
+            <h2>계산 시작일을 먼저 정해 주세요</h2>
+            <p>그 전에 들어온 입금은 벌금 납부로 처리하지 않아요.</p>
+            <a class="btn" href="/ops">시작일 정하기</a>
         }
         else
         {
@@ -91,13 +88,7 @@
                 @if (handled.Count == 0) { <li class="mute">없어요.</li> }
             </ul>
 
-            <details>
-                <summary>시작일 앞당기기 (지금 @state.Start.ToString("yyyy.M.d"))</summary>
-                <OpsForm Action="bank-start" Button="바꾸기">
-                    <label for="start">시작일</label>
-                    <input id="start" name="start" type="date" value="@state.Start.ToString("yyyy-MM-dd")" max="@state.Start.ToString("yyyy-MM-dd")" required />
-                </OpsForm>
-            </details>
+            <p class="small mute">@state.Start.ToString("yyyy.M.d")부터 들어온 입금만 봐요. <a href="/ops">계산 시작일 바꾸기</a></p>
         }
     }
 </main>
@@ -107,7 +98,6 @@
     [SupplyParameterFromQuery] private string? Problem { get; set; }
 
     private bool loaded;
-    private DateTime today;
     private BankState? state;
     private List<BankTransaction> review = [];
     private IReadOnlyList<BankTransaction> handled = [];
@@ -118,7 +108,6 @@
     protected override async Task OnInitializedAsync()
     {
         var now = Clock.GetUtcNow();
-        today = CertCalendar.ToKst(now);
         var (s, r, h, a, l, c) = (BankStore.GetStateAsync(), BankStore.ListAsync(BankStatus.Review), BankStore.ListHandledAsync(now.AddDays(-60)),
             Store.ListAccountsAsync(), Store.ListLedgersAsync(), Store.ListClaimTimesAsync());
         await Task.WhenAll(s, r, h, a, l, c);

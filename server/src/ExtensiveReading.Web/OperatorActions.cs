@@ -30,6 +30,13 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
             return $"{week.Monday:M/d} 주를 전체 휴독으로 지정했어요.";
         }
 
+        if (action == "start")
+        {
+            var start = Week(form["start"].ToString()).Monday;
+            await bank.SetStartAsync(start, by, now, ct);
+            return $"{start:yyyy.M.d}부터 계산해요. 그 전의 벌금, 면책, 입금은 계산에서 빠져요.{await MatchAsync(now, ct)}";
+        }
+
         if (action.StartsWith("bank-", StringComparison.Ordinal)) return await RunBankAsync(action, form, by, now, ct);
 
         var member = (userId.Length > 0 ? await store.FindAccountAsync(userId, ct) : null) ?? throw new RuleViolationException("멤버를 찾을 수 없습니다.");
@@ -40,6 +47,11 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 // The id is made when the page is shown, so sending the form twice records one payment.
                 if (!Guid.TryParse(form["payment"], out var payment)) throw new RuleViolationException("화면을 새로 연 뒤 다시 시도해 주세요.");
                 var amount = Amount(form["amount"].ToString());
+                if ((await bank.GetStateAsync(ct))?.Start is { } start && DateOnly.FromDateTime(CertCalendar.ToKst(now)) < start)
+                {
+                    throw new RuleViolationException($"{start:yyyy.M.d}부터 계산해서, 그 전에 확인한 납부는 반영되지 않아요.");
+                }
+
                 if (!await store.ConfirmPaymentAsync($"manual_{payment:N}", member.Id, amount, by, now, ct)) return "이미 처리한 납부예요.";
                 await notices.SendAsync($"✅ {member.Name} 님의 벌금 {SettlementMessage.Won(amount)} 납부가 확인됐어요.", ct);
                 return $"{SettlementMessage.Won(amount)} 납부를 확인했어요. 그룹에도 알렸어요.";
@@ -108,21 +120,13 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
     private async Task<string> RunBankAsync(string action, IFormCollection form, string by, DateTimeOffset now, CancellationToken ct)
     {
         var deposit = form["deposit"].ToString();
-        if (action is not ("bank-start" or "bank-upload") && !Regex.IsMatch(deposit, "^[0-9a-f]{24}$")) throw new RuleViolationException("거래를 찾을 수 없어요.");
+        if (action != "bank-upload" && !Regex.IsMatch(deposit, "^[0-9a-f]{24}$")) throw new RuleViolationException("거래를 찾을 수 없어요.");
         switch (action)
         {
-            case "bank-start":
-                if (!DateOnly.TryParseExact(form["start"], "yyyy-MM-dd", out var start) || start > DateOnly.FromDateTime(CertCalendar.ToKst(now)))
-                {
-                    throw new RuleViolationException("오늘이나 그 전 날짜를 골라 주세요.");
-                }
-
-                await bank.SetStartAsync(start, by, now, ct);
-                return $"{start:M/d}부터 들어온 입금을 봐요.{await MatchAsync()}";
             case "bank-upload":
             {
                 var added = await bank.ImportAsync(BankStatement.Parse(await ReadAsync(form.Files.GetFile("file"), ct)), by, now, ct);
-                return $"새 거래 {added}건을 저장했어요.{await MatchAsync()}";
+                return $"새 거래 {added}건을 저장했어요.{await MatchAsync(now, ct)}";
             }
             case "bank-assign":
             {
@@ -141,14 +145,14 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 throw new RuleViolationException("알 수 없는 동작입니다.");
         }
 
-        async Task<string> MatchAsync()
-        {
-            var found = await bank.MatchAsync(now, ct);
-            await notices.SendPaymentsAsync(found, ct);
-            return found.Count == 0 ? "" : $" {found.Count}건을 벌금 납부로 처리하고 그룹에 알렸어요.";
-        }
-
         async Task<MemberAccount?> FindMemberAsync(string id) => id.Length > 0 ? await store.FindAccountAsync(id, ct) : null;
+    }
+
+    private async Task<string> MatchAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var found = await bank.MatchAsync(now, ct);
+        await notices.SendPaymentsAsync(found, ct);
+        return found.Count == 0 ? "" : $" {found.Count}건을 벌금 납부로 처리하고 그룹에 알렸어요.";
     }
 
     private static async Task<string> ReadAsync(IFormFile? file, CancellationToken ct)

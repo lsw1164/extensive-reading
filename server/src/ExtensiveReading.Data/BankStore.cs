@@ -17,24 +17,27 @@ public sealed class BankStore(FirestoreDb db, ClubStore club)
 
     public async Task<BankState?> GetStateAsync(CancellationToken ct = default) => ToState(await StateDoc.GetSnapshotAsync(ct));
 
-    /// <summary>Sets the first day whose deposits count. It can move earlier later on, but not later: those deposits may already be booked.</summary>
+    /// <summary>
+    /// Sets the Monday the calculation starts on, for fines, waivers and deposits alike. Nothing is deleted, so moving it back restores what it left out.
+    /// Call <see cref="MatchAsync"/> next.
+    /// </summary>
     public async Task SetStartAsync(DateOnly start, string by, DateTimeOffset now, CancellationToken ct = default)
     {
-        var previous = await db.RunTransactionAsync(async tx =>
-        {
-            var state = ToState(await tx.GetSnapshotAsync(StateDoc));
-            if (state is not null && start > state.Start) throw new RuleViolationException("시작일은 더 이른 날로만 바꿀 수 있어요.");
-            tx.Set(StateDoc, new Dictionary<string, object> { ["start"] = start.ToString("yyyy-MM-dd"), ["start_by"] = by, ["start_at"] = now }, SetOptions.MergeAll);
-            return state;
-        }, cancellationToken: ct);
-        if (previous is null) return;
+        if (start.DayOfWeek != DayOfWeek.Monday) throw new RuleViolationException("인증 주차가 시작하는 월요일을 골라 주세요.");
+        await StateDoc.SetAsync(
+            new Dictionary<string, object> { ["start"] = start.ToString("yyyy-MM-dd"), ["start_by"] = by, ["start_at"] = now }, SetOptions.MergeAll, ct);
 
-        var earlier = (await ListAsync(BankStatus.BeforeStart, ct)).Where(t => t.At >= StartOf(start));
-        foreach (var chunk in earlier.Chunk(BatchSize))
+        await MoveAsync(BankStatus.BeforeStart, BankStatus.Review, t => t.At >= StartOf(start));
+        await MoveAsync(BankStatus.Review, BankStatus.BeforeStart, t => t.At < StartOf(start));
+
+        async Task MoveAsync(BankStatus from, BankStatus to, Func<BankTransaction, bool> which)
         {
-            var batch = db.StartBatch();
-            foreach (var t in chunk) batch.Update(Transactions.Document(t.Id), "status", nameof(BankStatus.Review));
-            await batch.CommitAsync(ct);
+            foreach (var chunk in (await ListAsync(from, ct)).Where(which).Chunk(BatchSize))
+            {
+                var batch = db.StartBatch();
+                foreach (var t in chunk) batch.Update(Transactions.Document(t.Id), "status", to.ToString());
+                await batch.CommitAsync(ct);
+            }
         }
     }
 
@@ -171,7 +174,7 @@ public sealed class BankStore(FirestoreDb db, ClubStore club)
 
             // The member's report is left alone: a later deposit may cover the rest.
             var entryId = $"bank_{id}_{t.Attempts + 1}";
-            club.Add(tx, LedgerEntry.Payment(entryId, userId, t.Amount, by, now, $"통장 입금 {CertCalendar.ToKst(t.At):M/d HH:mm}"));
+            club.Add(tx, LedgerEntry.Payment(entryId, userId, t.Amount, by, now, $"통장 입금 {CertCalendar.ToKst(t.At):M/d HH:mm}", t.At));
             Update(tx, t with { Status = BankStatus.Matched, UserId = userId, EntryId = entryId, Reason = null, Attempts = t.Attempts + 1 }, by, now);
             return true;
         }, cancellationToken: ct);
