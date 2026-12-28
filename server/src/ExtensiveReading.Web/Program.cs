@@ -43,6 +43,7 @@ if (preview && builder.Configuration["DEV_TELEGRAM"] == "1") services.AddHostedS
 
 services.AddDataProtection().SetApplicationName("extensive-reading");
 services.AddOptions<KeyManagementOptions>().Configure<FirestoreDb>((o, db) => o.XmlRepository = new FirestoreKeyRepository(db));
+services.AddHttpContextAccessor();
 services.AddScoped<Viewer>();
 services.AddScoped<IAuthorizationHandler, ActiveMemberHandler>();
 var auth = services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
@@ -56,7 +57,6 @@ var startup = AppSettings.From(builder.Configuration);
 if (startup.LoginSecret is { } loginSecret)
 {
     TelegramLogin.Add(auth, startup.BotToken, loginSecret);
-    services.AddHttpContextAccessor();
     services.AddSingleton<IConfigureOptions<OpenIdConnectOptions>, ShortLoginState>();
 }
 
@@ -137,8 +137,16 @@ var actions = app.MapGroup("/actions").RequireAuthorization("member").AddEndpoin
 app.MapPost("/auth/sign-out", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+    MemberView.Set(context, false, SignInCookie(context));
     await context.SignOutAsync();
     return Results.LocalRedirect("/open");
+});
+
+actions.MapPost("/view", (HttpContext context, [FromForm(Name = "as")] string view, Viewer viewer) =>
+{
+    if (!viewer.CanSwitchView) return Results.Forbid();
+    MemberView.Set(context, view == "member", SignInCookie(context));
+    return Results.LocalRedirect(view == "member" ? "/" : "/ops");
 });
 
 actions.MapPost("/paid", async (Viewer viewer, PaymentReports reports, CancellationToken ct) =>
@@ -221,6 +229,9 @@ if (preview) DevPreview.Map(app, SignInAsync);
 app.Run();
 
 static Task SignInAsync(HttpContext context, string userId) => context.SignInAsync(TelegramLogin.Principal(userId));
+
+static CookieBuilder SignInCookie(HttpContext context) => context.RequestServices
+    .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(CookieAuthenticationDefaults.AuthenticationScheme).Cookie;
 
 // Telegram Web shows the app in a frame of another site, where only such cookies are kept.
 static void InsideTelegram(CookieBuilder cookie)

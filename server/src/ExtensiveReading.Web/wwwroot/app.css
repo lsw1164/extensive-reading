@@ -50,6 +50,8 @@ details>form{padding-bottom:16px}
 li>details{flex-basis:100%;border:0}
 .why{flex-basis:100%;color:var(--red)}
 @media(max-width:400px){.tabs{gap:4px;padding:10px 12px}.tabs .btn{padding:8px 2px;font-size:15px}}
-#sign-out:not([hidden]){max-width:520px;margin:auto;padding:6px 16px;display:flex;justify-content:flex-end}
-#sign-out button{font-size:14px}
+.bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:6px;padding-bottom:6px}
+.bar:not(:has(>:not([hidden]))){display:none}
+.bar span{margin-right:auto}
+.bar button{font-size:14px}
 #login{margin-top:20px}

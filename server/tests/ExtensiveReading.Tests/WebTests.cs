@@ -702,4 +702,31 @@ public sealed class WebTests : IDisposable
         await LogIn(outsider);
         Assert.Equal("/not-member", (await outsider.GetAsync("/")).Headers.Location!.AbsolutePath);
     }
+
+    [EmulatorFact]
+    public async Task Operator_can_look_at_the_app_as_a_member_and_come_back()
+    {
+        await AddUser("1");
+        await RunJob();
+        var op = await Operator();
+        Assert.Contains("View as member", await Html(op, "/"));
+        Assert.Contains("6,000원 미납", await Html(op, "/?who=1"));
+
+        Assert.Equal("/", (await Submit(op, "/", "/actions/view", ("as", "member"))).Headers.Location!.OriginalString);
+        Assert.DoesNotContain("/ops", await Html(op, "/"));
+        Assert.DoesNotContain("6,000원 미납", await Html(op, "/?who=1"));
+        Assert.Equal("/not-member", (await op.GetAsync("/ops")).Headers.Location!.AbsolutePath);
+        await Submit(op, "/", "/actions/ops/opening", ("user", "1"), ("amount", "4000"));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Outstanding);
+
+        Assert.Contains("View as admin", await Html(op, "/not-member"));
+        Assert.Equal("/ops", (await Submit(op, "/not-member", "/actions/view", ("as", "admin"))).Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync("/ops")).StatusCode);
+
+        // An ordinary member has no such button and gains nothing by sending the form.
+        var member = await SignIn("1");
+        Assert.DoesNotContain("View as", await Html(member, "/"));
+        await Submit(member, "/", "/actions/view", ("as", "admin"));
+        Assert.Equal("/not-member", (await member.GetAsync("/ops")).Headers.Location!.AbsolutePath);
+    }
 }

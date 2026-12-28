@@ -1,3 +1,4 @@
+@inject Viewer Viewer
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -12,7 +13,18 @@
 <body data-user="@Context?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value">
     @if (Context?.User.Identity?.IsAuthenticated == true)
     {
-        <SignOutForm />
+        <div class="wrap bar">
+            @if (MemberView.IsOn(Context))
+            {
+                <span class="small">일반 회원으로 보는 중</span>
+                <ViewForm As="admin" />
+            }
+            else if (Viewer.CanSwitchView)
+            {
+                <ViewForm As="member" />
+            }
+            <SignOutForm />
+        </div>
     }
     <Router AppAssembly="typeof(App).Assembly">
         <Found Context="route">
