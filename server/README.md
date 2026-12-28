@@ -28,7 +28,7 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 - **IDE에서 디버깅:** 에뮬레이터를 먼저 켜고(`gcloud emulators firestore start --host-port=127.0.0.1:8085`) `sample`이나 `telegram` 프로필로 실행한다.
 - **Cloud Run:** 환경 변수와 Secret Manager로 넣는다.
 
- `DASHBOARD_URL`과 `OPERATOR_IDS`는 선택이다. `DASHBOARD_URL`이 없으면 "내 내역 보기" 버튼이 빠진다.
+ `DASHBOARD_URL`과 `OPERATOR_IDS`는 선택이다. `DASHBOARD_URL`이 없으면 정산 메시지에 버튼이 없다.
 
 | 이름 | 용도 |
 |---|---|
