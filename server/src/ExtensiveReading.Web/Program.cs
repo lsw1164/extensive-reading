@@ -10,11 +10,13 @@ using Google.Cloud.Firestore;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
@@ -51,7 +53,13 @@ var auth = services.AddAuthentication(CookieAuthenticationDefaults.Authenticatio
     if (!preview) InsideTelegram(o.Cookie);
 });
 var startup = AppSettings.From(builder.Configuration);
-if (startup.LoginSecret is { } loginSecret) TelegramLogin.Add(auth, startup.BotToken, loginSecret);
+if (startup.LoginSecret is { } loginSecret)
+{
+    TelegramLogin.Add(auth, startup.BotToken, loginSecret);
+    services.AddHttpContextAccessor();
+    services.AddSingleton<IConfigureOptions<OpenIdConnectOptions>, ShortLoginState>();
+}
+
 services.AddAuthorizationBuilder().AddPolicy("member", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement()))
     .AddPolicy("operator", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement(), new OperatorRequirement()));
 services.AddAntiforgery(o =>

@@ -651,6 +651,7 @@ public sealed class WebTests : IDisposable
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(start.Query);
         Assert.Equal(("oauth.telegram.org", "test-bot", "https://localhost/auth/callback", "S256"),
             (start.Host, query["client_id"].ToString(), query["redirect_uri"].ToString(), query["code_challenge_method"].ToString()));
+        Assert.InRange(query["state"].ToString().Length, 32, 64); // Telegram refuses a long one.
         var back = await browser.GetAsync("/auth/callback?code=c&state=" + Uri.EscapeDataString(state ?? query["state"].ToString()));
         return back.Headers.Location!.OriginalString;
     }
@@ -684,6 +685,7 @@ public sealed class WebTests : IDisposable
         }
 
         await Refused(state: "made-up");
+        await Refused(state: new string('a', 32));
         login.WrongKey = true;
         await Refused();
         login.WrongKey = false;
