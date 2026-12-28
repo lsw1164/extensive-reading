@@ -30,6 +30,22 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
             return $"{week.Monday:M/d} 주를 전체 휴독으로 지정했어요.";
         }
 
+        if (action is "policy" or "policy-remove")
+        {
+            var from = Week(form["week"].ToString());
+            if (action == "policy-remove")
+            {
+                await store.RemoveFinePolicyAsync(from, now, ct);
+                return $"{from.Monday:M/d} 주부터 바꾸려던 정책을 취소했어요.";
+            }
+
+            var steps = form["steps"].ToString().Split([',', '/', ' '], StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => long.TryParse(t, out var step) ? step : throw new RuleViolationException("금액을 3000, 2000, 1000처럼 적어 주세요.")).ToList();
+            var policy = FinePolicy.Plan(from, steps, now);
+            await store.SetFinePolicyAsync(policy, by, now, ct);
+            return $"{from.Monday:M/d} 주부터 주 {policy.Fines.Target}회, {SettlementMessage.FineRule(policy.Fines)}으로 계산해요.";
+        }
+
         if (action == "start")
         {
             var start = Week(form["start"].ToString()).Monday;

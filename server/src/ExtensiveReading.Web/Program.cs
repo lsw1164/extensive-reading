@@ -191,7 +191,7 @@ actions.MapPost("/ops/{action}", async (string action, HttpRequest request, Oper
 {
     var form = await request.ReadFormAsync(ct);
     var user = form["user"].ToString();
-    var page = user.Length > 0 ? "/ops/member/" + Uri.EscapeDataString(user) : action.StartsWith("bank-", StringComparison.Ordinal) ? "/ops/bank" : action == "start" ? "/ops" : "/ops/rest";
+    var page = user.Length > 0 ? "/ops/member/" + Uri.EscapeDataString(user) : action.StartsWith("bank-", StringComparison.Ordinal) ? "/ops/bank" : action is "start" or "policy" or "policy-remove" ? "/ops" : "/ops/rest";
     try
     {
         return Results.LocalRedirect($"{page}?done={flash.Hide(await ops.RunAsync(action, user, form, ct))}");

@@ -4,7 +4,7 @@ using ExtensiveReading.Data;
 namespace ExtensiveReading.Web;
 
 public sealed class WeeklySettlementJob(
-    ClubStore store, BankStore bank, TelegramClient telegram, ClubRules rules, AppSettings settings, TimeProvider clock, ILogger<WeeklySettlementJob> log)
+    ClubStore store, BankStore bank, TelegramClient telegram, AppSettings settings, TimeProvider clock, ILogger<WeeklySettlementJob> log)
 {
     /// <summary>
     /// Settles the week and posts it. A repeat run changes nothing once the message is out, but posts it if an earlier run failed to.
@@ -22,7 +22,7 @@ public sealed class WeeklySettlementJob(
 
         var ledgers = await Task.WhenAll(settlement.Results.Select(r => store.GetLedgerAsync(r.UserId, ct)));
         var messages = SettlementMessage.Build(
-            settlement, ledgers.ToDictionary(l => l.UserId), await store.ListAllPassesAsync(ct), rules, state?.Through);
+            settlement, ledgers.ToDictionary(l => l.UserId), await store.ListAllPassesAsync(ct), state?.Through);
 
         InlineButton[]? buttons = settings.DashboardUrl is { } url ? [new("내 벌금 확인 및 납부 알리기", url)] : null;
 

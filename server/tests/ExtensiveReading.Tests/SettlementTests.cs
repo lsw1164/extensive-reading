@@ -9,7 +9,7 @@ public class SettlementTests
 
     private static WeekResult Settle(int count, Member? member = null, RestPass[]? passes = null, CertWeek[]? groupRest = null) =>
         Assert.Single(Settlement.Calculate(Week, [member ?? new Member("u", "이름")], new Dictionary<string, int> { ["u"] = count, ["gone"] = 1 },
-            passes ?? [], (groupRest ?? []).ToHashSet(), new ClubRules(), Week.End).Results);
+            passes ?? [], (groupRest ?? []).ToHashSet(), new ClubRules(), FineSchedule.Default, Week.End).Results);
 
     [Theory]
     [InlineData(0, 6000)]
@@ -36,18 +36,28 @@ public class SettlementTests
     [Fact]
     public void Unfinished_week_is_refused() =>
         Assert.Throws<RuleViolationException>(() => Settlement.Calculate(Week, [], new Dictionary<string, int>(), [],
-            new HashSet<CertWeek>(), new ClubRules(), Week.End.AddSeconds(-1)));
+            new HashSet<CertWeek>(), new ClubRules(), FineSchedule.Default, Week.End.AddSeconds(-1)));
 
     [Fact]
     public void Fine_follows_the_schedule()
     {
-        Assert.Equal([6000, 4000, 2000, 0, 0], Enumerable.Range(0, 5).Select(new ClubRules().Fines.For));
+        Assert.Equal([6000, 4000, 2000, 0, 0], Enumerable.Range(0, 5).Select(FineSchedule.Default.For));
         Assert.Equal([6000, 3000, 1000, 0, 0], Enumerable.Range(0, 5).Select(new FineSchedule(3000, 2000, 1000).For));
 
-        var stepped = new ClubRules { Fines = new FineSchedule(3000, 2000, 1000) };
-        var settlement = Settlement.Calculate(Week, [new Member("u", "n")], new Dictionary<string, int> { ["u"] = 1 }, [], new HashSet<CertWeek>(), stepped, Week.End);
+        var settlement = Settlement.Calculate(Week, [new Member("u", "n")], new Dictionary<string, int> { ["u"] = 1 }, [], new HashSet<CertWeek>(), new ClubRules(), new FineSchedule(3000, 2000, 1000), Week.End);
         Assert.Equal(3000, Assert.Single(settlement.Results).Fine);
         Assert.Contains("기준: 주 3회 / 벌금 0회 6,000원, 1회 3,000원, 2회 1,000원",
-            ExtensiveReading.Web.SettlementMessage.Build(settlement, new Dictionary<string, MemberLedger> { ["u"] = MemberLedger.Build("u", []) }, [], stepped)[0]);
+            ExtensiveReading.Web.SettlementMessage.Build(settlement, new Dictionary<string, MemberLedger> { ["u"] = MemberLedger.Build("u", []) }, [])[0]);
+    }
+
+    [Fact]
+    public void Each_week_uses_the_latest_policy_that_has_begun()
+    {
+        var now = Week.Start.AddDays(1);
+        var policies = new FinePolicies([FinePolicy.Plan(Week.AddWeeks(3), [1000, 1000], now), FinePolicy.Plan(Week.AddWeeks(1), [3000, 2000, 1000], now)]);
+        Assert.Equal([4000, 3000, 3000, 1000, 1000], Enumerable.Range(0, 5).Select(i => policies.For(Week.AddWeeks(i)).For(1)));
+        Assert.Throws<RuleViolationException>(() => FinePolicy.Plan(Week, [1000], now)); // Already running.
+        Assert.Throws<RuleViolationException>(() => FinePolicy.Plan(Week.AddWeeks(1), [], now));
+        Assert.Throws<RuleViolationException>(() => FinePolicy.Plan(Week.AddWeeks(1), [-1], now));
     }
 }

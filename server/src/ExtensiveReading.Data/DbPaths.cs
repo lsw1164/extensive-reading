@@ -8,6 +8,7 @@ public static class DbPaths
     public const string CertEvents = "cert_events";
 
     public const string Settlements = "settlements";
+    public const string FinePolicies = "fine_policies";
     public const string LedgerEntries = "ledger_entries";
     public const string PaymentClaims = "payment_claims";
     public const string RestPasses = "rest_passes";

@@ -4,7 +4,7 @@ using ExtensiveReading.Data;
 namespace ExtensiveReading.Web;
 
 /// <summary>Saves a photo posted in the group as a certification and answers it, so the sender knows which day it counted for.</summary>
-public sealed class CertReceipts(ClubStore store, TelegramClient telegram, ClubRules rules, TimeProvider clock, ILogger<CertReceipts> log)
+public sealed class CertReceipts(ClubStore store, TelegramClient telegram, TimeProvider clock, ILogger<CertReceipts> log)
 {
     public async Task HandleAsync(PhotoMessage message, CancellationToken ct)
     {
@@ -21,7 +21,7 @@ public sealed class CertReceipts(ClubStore store, TelegramClient telegram, ClubR
         var week = CertWeek.At(at);
         var mine = (await store.ListCertificationsAsync(week, week, ct)).Where(e => e.UserId == user).ToList();
         var day = CertCalendar.DayOf(at);
-        var text = Text(at, mine.Count(e => CertCalendar.DayOf(e.At) == day) > 1, Certifications.CountByUser(mine, week)[user], rules.WeeklyTarget);
+        var text = Text(at, mine.Count(e => CertCalendar.DayOf(e.At) == day) > 1, Certifications.CountByUser(mine, week)[user], (await store.GetFinePoliciesAsync(ct)).For(week).Target);
         try
         {
             await telegram.ReplyInGroupAsync(message.MessageId, text, ct);

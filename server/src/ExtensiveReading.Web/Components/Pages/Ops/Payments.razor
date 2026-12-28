@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = "operator")]
 @inject ClubStore Store
 @inject BankStore BankStore
+@inject TimeProvider Clock
 
 <PageTitle>납부</PageTitle>
 <OpsTabs Current="pay" />
@@ -43,6 +44,36 @@
             </table>
         }
         <p class="small mute">입금은 통장이나 운영자가 확인한 금액이에요. 이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저, 나간 사람은 맨 아래에 나와요.</p>
+
+        <h2>벌금 정책</h2>
+        <ul>
+            <li><div><b>이번 주</b><span class="small mute">@Describe(policies.For(current))</span></div></li>
+            @foreach (var p in policies.All.Where(p => p.From > current))
+            {
+                <li>
+                    <div><b>@p.From.Monday.ToString("M/d") 주부터</b><span class="small mute">@Describe(p.Fines)</span></div>
+                    <details>
+                        <summary>취소</summary>
+                        <OpsForm Action="policy-remove" Button="정책 변경 취소하기"><input type="hidden" name="week" value="@p.From" /></OpsForm>
+                    </details>
+                </li>
+            }
+        </ul>
+        <details>
+            <summary>정책 바꾸기</summary>
+            <OpsForm Action="policy" Button="이 주부터 적용하기">
+                <label for="week">언제부터</label>
+                <select id="week" name="week">
+                    @foreach (var w in Enumerable.Range(1, 12).Select(i => current.AddWeeks(i)))
+                    {
+                        <option value="@w">@w.Monday.ToString("yyyy.M.d") 주부터</option>
+                    }
+                </select>
+                <label for="steps">인증마다 줄어드는 벌금 (첫 인증부터)</label>
+                <input id="steps" name="steps" required placeholder="예: 3000, 2000, 1000" />
+                <p class="small mute">적은 개수가 주간 목표 횟수예요. 3000, 2000, 1000이면 주 3회이고, 0회 6,000원, 1회 3,000원, 2회 1,000원이에요. 이미 시작한 주는 바뀌지 않아요.</p>
+            </OpsForm>
+        </details>
     }
 </main>
 
@@ -51,6 +82,10 @@
     [SupplyParameterFromQuery] private string? Problem { get; set; }
 
     private DateOnly? start;
+    private CertWeek current;
+    private FinePolicies policies = new([]);
+
+    private static string Describe(FineSchedule fines) => $"주 {fines.Target}회 · {SettlementMessage.FineRule(fines)}";
     private List<(MemberAccount Member, MemberLedger Ledger)>? rows;
 
     private long Sum(Func<MemberLedger, long> value) => rows!.Sum(r => value(r.Ledger));
@@ -58,7 +93,9 @@
     protected override async Task OnInitializedAsync()
     {
         var (accounts, ledgers, state) = (Store.ListAccountsAsync(), Store.ListLedgersAsync(), BankStore.GetStateAsync());
-        await Task.WhenAll(accounts, ledgers, state);
+        var saved = Store.GetFinePoliciesAsync();
+        await Task.WhenAll(accounts, ledgers, state, saved);
+        (policies, current) = (await saved, CertWeek.At(Clock.GetUtcNow()));
         start = (await state)?.Start;
         var byUser = await ledgers;
         rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && (l.Charged > 0 || l.Received > 0)).Select(a => (a, byUser[a.Id]))

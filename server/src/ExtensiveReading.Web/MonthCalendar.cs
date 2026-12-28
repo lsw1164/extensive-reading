@@ -16,10 +16,11 @@ public static class MonthCalendar
         return weeks;
     }
 
+    /// <param name="target">This week's target.</param>
     /// <param name="ownLedger">Null when looking at someone else; fines are then left out.</param>
     public static IReadOnlyList<CalendarRow> Build(
         DateOnly firstOfMonth, string userId, IEnumerable<CertEvent> events, IReadOnlyList<RestPass> passes, IReadOnlySet<CertWeek> groupRests,
-        IReadOnlyDictionary<CertWeek, Settlement> settlements, MemberLedger? ownLedger, ClubRules rules, DateTimeOffset now)
+        IReadOnlyDictionary<CertWeek, Settlement> settlements, MemberLedger? ownLedger, int target, DateTimeOffset now)
     {
         var certified = events.Where(e => e.UserId == userId).Select(e => CertCalendar.DayOf(e.At)).ToHashSet();
         var today = CertCalendar.DayOf(now);
@@ -40,7 +41,7 @@ public static class MonthCalendar
                 if (groupRests.Contains(week)) return ("전체 휴독", null, false);
                 if (passes.Any(p => p.UserId == userId && p.Covers(week))) return (week > current ? "휴독 예정" : "휴독", null, false);
                 return week > current ? ("", null, false)
-                    : week == current ? ($"{count}/{rules.WeeklyTarget}회", "진행 중", false)
+                    : week == current ? ($"{count}/{target}회", "진행 중", false)
                     : ($"{count}회", null, false);
             }
 

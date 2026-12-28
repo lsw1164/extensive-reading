@@ -54,7 +54,7 @@ internal static class Mapping
 
     public static Dictionary<string, object?> From(Settlement s) => new()
     {
-        ["settled_at"] = s.SettledAt,
+        ["settled_at"] = s.SettledAt, ["fine_steps"] = s.Fines.Steps,
         ["results"] = s.Results.Select(r => new Dictionary<string, object>
         {
             ["user_id"] = r.UserId, ["name"] = r.Name, ["count"] = r.Count, ["outcome"] = r.Outcome.ToString(), ["fine"] = r.Fine
@@ -65,7 +65,14 @@ internal static class Mapping
         CertWeek.Parse(d.Id), d.GetValue<DateTimeOffset>("settled_at"),
         [.. d.GetValue<List<Dictionary<string, object>>>("results").Select(r => new WeekResult(
             (string)r["user_id"], (string)r["name"], Convert.ToInt32(r["count"]), Enum.Parse<WeekOutcome>((string)r["outcome"]), (long)r["fine"]))])
-        { PostedAt = Time(d, "posted_at") };
+        {
+            PostedAt = Time(d, "posted_at"),
+            Fines = d.ContainsField("fine_steps") ? ToSchedule(d, "fine_steps") : FineSchedule.Default // Settled before policies existed.
+        };
+
+    public static FinePolicy ToPolicy(DocumentSnapshot d) => new(CertWeek.Parse(d.Id), ToSchedule(d, "steps"));
+
+    private static FineSchedule ToSchedule(DocumentSnapshot d, string field) => new([.. d.GetValue<List<long>>(field)]);
 
     private static string? Text(DocumentSnapshot d, string field) => d.TryGetValue<string?>(field, out var v) ? v : null;
 

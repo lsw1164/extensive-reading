@@ -20,6 +20,9 @@ public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOn
     /// <summary>When the group message went out, or null if it has not.</summary>
     public DateTimeOffset? PostedAt { get; init; }
 
+    /// <summary>The policy this week was settled with.</summary>
+    public FineSchedule Fines { get; init; } = FineSchedule.Default;
+
     public static Settlement Calculate(
         CertWeek week,
         IEnumerable<Member> activeMembers,
@@ -27,6 +30,7 @@ public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOn
         IEnumerable<RestPass> passes,
         IReadOnlySet<CertWeek> groupRestWeeks,
         ClubRules rules,
+        FineSchedule fines,
         DateTimeOffset now)
     {
         if (now < week.End)
@@ -41,14 +45,14 @@ public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOn
             var outcome =
                 groupRestWeeks.Contains(week) ? WeekOutcome.GroupRest
                 : resting.Contains(m.UserId) ? WeekOutcome.Resting
-                : count >= rules.WeeklyTarget ? WeekOutcome.TargetMet
+                : count >= fines.Target ? WeekOutcome.TargetMet
                 : rules.ExemptFirstWeek && m.JoinedAt is { } joined && CertWeek.At(joined) >= week ? WeekOutcome.FirstWeek
                 : WeekOutcome.Fined;
-            var fine = outcome == WeekOutcome.Fined ? rules.Fines.For(count) : 0;
+            var fine = outcome == WeekOutcome.Fined ? fines.For(count) : 0;
             return new WeekResult(m.UserId, m.Name, count, outcome, fine);
         });
 
         return new Settlement(week, now,
-            [.. results.OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.Ordinal)]);
+            [.. results.OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.Ordinal)]) { Fines = fines };
     }
 }

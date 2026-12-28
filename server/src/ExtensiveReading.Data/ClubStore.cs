@@ -6,11 +6,12 @@ namespace ExtensiveReading.Data;
 
 /// <summary>
 /// Reads the collections the Telegram webhook fills (users, cert_events) and owns the new ones
-/// (settlements, ledger_entries, payment_claims, rest_passes, rest_pass_events, group_rest_weeks, member_profiles, operators).
+/// (settlements, fine_policies, ledger_entries, payment_claims, rest_passes, rest_pass_events, group_rest_weeks, member_profiles, operators).
 /// </summary>
 public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 {
     private CollectionReference Settlements => db.Collection(DbPaths.Settlements);
+    private CollectionReference Policies => db.Collection(DbPaths.FinePolicies);
     private CollectionReference Entries => db.Collection(DbPaths.LedgerEntries);
     private CollectionReference Claims => db.Collection(DbPaths.PaymentClaims);
     private CollectionReference Passes => db.Collection(DbPaths.RestPasses);
@@ -119,6 +120,21 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         }
     }
 
+    // Fine policies
+
+    public async Task<FinePolicies> GetFinePoliciesAsync(CancellationToken ct = default) =>
+        new((await Policies.GetSnapshotAsync(ct)).Documents.Select(Mapping.ToPolicy));
+
+    public Task SetFinePolicyAsync(FinePolicy policy, string by, DateTimeOffset now, CancellationToken ct = default) =>
+        Policies.Document(policy.From.ToString()).SetAsync(
+            new Dictionary<string, object> { ["steps"] = policy.Fines.Steps, ["by"] = by, ["at"] = now }, cancellationToken: ct);
+
+    public Task RemoveFinePolicyAsync(CertWeek from, DateTimeOffset now, CancellationToken ct = default)
+    {
+        FinePolicy.RequirePlanned(from, now);
+        return Policies.Document(from.ToString()).DeleteAsync(cancellationToken: ct);
+    }
+
     // Settlement
 
     public async Task<Settlement?> FindSettlementAsync(CertWeek week, CancellationToken ct = default)
@@ -140,10 +156,11 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         var counts = CountCertificationsAsync(week, ct);
         var passes = ListAllPassesAsync(ct);
         var groupRests = ListGroupRestWeeksAsync(ct);
-        await Task.WhenAll(members, counts, passes, groupRests);
+        var policies = GetFinePoliciesAsync(ct);
+        await Task.WhenAll(members, counts, passes, groupRests, policies);
 
         var settlement = Settlement.Calculate(
-            week, await members, await counts, await passes, await groupRests, rules, now);
+            week, await members, await counts, await passes, await groupRests, rules, (await policies).For(week), now);
 
         var batch = db.StartBatch();
         batch.Create(Settlements.Document(week.ToString()), Mapping.From(settlement));

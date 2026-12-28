@@ -1,7 +1,6 @@
 @page "/"
 @inject ClubStore Store
 @inject Viewer Viewer
-@inject ClubRules Rules
 @inject TimeProvider Clock
 
 <PageTitle>독서 인증</PageTitle>
@@ -23,7 +22,7 @@
         {
             <h1>@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "확인 대기" : "밀린 벌금 없음")</h1>
             <p>
-                @(restText ?? $"이번 주 {count}/{Rules.WeeklyTarget}회{(count >= Rules.WeeklyTarget ? ", 목표 달성" : "")}")
+                @(restText ?? $"이번 주 {count}/{weeklyTarget}회{(count >= weeklyTarget ? ", 목표 달성" : "")}")
                 @if (ledger.AwaitingConfirmation > 0)
                 {
                     <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text>
@@ -40,7 +39,7 @@
         }
         else
         {
-            <h1>@(restText is null ? $"{count}/{Rules.WeeklyTarget}회" : "휴독 중")</h1>
+            <h1>@(restText is null ? $"{count}/{weeklyTarget}회" : "휴독 중")</h1>
             <p>@(restText ?? "이번 주 인증")</p>
         }
     </div>
@@ -158,7 +157,7 @@
     private DateOnly shown, earliest, latest;
     private Member? person;
     private bool isMe;
-    private int count;
+    private int count, weeklyTarget;
     private string? restText;
     private MemberLedger? ledger;
     private IReadOnlyList<RestPass> myPasses = [];
@@ -183,13 +182,15 @@
         var groupRests = Store.ListGroupRestWeeksAsync();
         var settlements = Store.FindSettlementsAsync(weeks);
         var ownLedger = isMe || Viewer.IsOperator ? Store.GetLedgerAsync(target.UserId) : null;
-        await Task.WhenAll(events, counts, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
+        var policies = Store.GetFinePoliciesAsync();
+        await Task.WhenAll(events, counts, policies, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
 
         person = target;
+        weeklyTarget = (await policies).For(week).Target;
         ledger = ownLedger is null ? null : await ownLedger;
         count = (await counts).GetValueOrDefault(person.UserId);
         restText = RestText.For(person.UserId, week, await passes, await groupRests);
-        rows = MonthCalendar.Build(shown, person.UserId, await events, await passes, await groupRests, await settlements, ledger, Rules, now);
+        rows = MonthCalendar.Build(shown, person.UserId, await events, await passes, await groupRests, await settlements, ledger, weeklyTarget, now);
         if (isMe)
         {
             myPasses = [.. (await passes).Where(p => p.StatusAt(now) is not (RestPassStatus.Revoked or RestPassStatus.Expired))

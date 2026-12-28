@@ -652,6 +652,31 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
+    public async Task Fine_policy_applies_from_its_week_and_settled_weeks_keep_theirs()
+    {
+        await AddUser("1");
+        var op = await Operator();
+        async Task<string> Policy(string action, params (string, string)[] fields) =>
+            await Html(op, (await Submit(op, "/ops", "/actions/ops/" + action, fields)).Headers.Location!.ToString());
+
+        Assert.Contains("이미 시작한", await Policy("policy", ("week", "2027-01-18"), ("steps", "1000")));
+        Assert.Contains("처럼 적어", await Policy("policy", ("week", "2027-01-25"), ("steps", "삼천")));
+        Assert.Contains("1/25 주부터 주 2회, 벌금 0회 4,000원, 1회 1,000원", await Policy("policy", ("week", "2027-01-25"), ("steps", "3000, 1000")));
+        Assert.Contains("이번 주 0/3회", await Html(op, "/members"));
+
+        var next = CertWeek.Parse("2027-01-25");
+        Assert.Equal(6000, Assert.Single((await Store.SettleAsync(Week, Week.End)).Results, r => r.UserId == "1").Fine);
+        await Store.SettleAsync(next, next.End);
+        var saved = (await Store.FindSettlementAsync(next))!;
+        Assert.Equal(4000, Assert.Single(saved.Results, r => r.UserId == "1").Fine);
+        Assert.Equal([3000L, 1000L], saved.Fines.Steps);
+
+        Assert.Contains("취소했어요", await Policy("policy-remove", ("week", "2027-01-25")));
+        Assert.Equal(3, (await Store.GetFinePoliciesAsync()).For(next).Target);
+        Assert.Equal(2, (await Store.FindSettlementAsync(next))!.Fines.Target);
+    }
+
+    [EmulatorFact]
     public async Task A_week_before_a_future_start_is_saved_but_not_announced()
     {
         await AddUser("1");

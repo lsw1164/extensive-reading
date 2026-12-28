@@ -7,7 +7,6 @@ public class SettlementMessageTests
 {
     private static readonly CertWeek Week = CertWeek.Parse("2027-01-04");
     private static readonly DateTimeOffset Now = Week.End;
-    private static readonly ClubRules Rules = new();
 
     private static LedgerEntry Fine(string user, string week, long amount) => LedgerEntry.Fine(CertWeek.Parse(week), user, amount, Now);
 
@@ -47,7 +46,7 @@ public class SettlementMessageTests
               👉 낼 돈 14,000원
 
             정OO  휴독 중 (~02-01)
-            """, Assert.Single(SettlementMessage.Build(results, ledgers, [pass], Rules)));
+            """, Assert.Single(SettlementMessage.Build(results, ledgers, [pass])));
     }
 
     [Fact]
@@ -56,7 +55,7 @@ public class SettlementMessageTests
         var ledger = MemberLedger.Build("1",
             [Fine("1", "2026-12-14", 6000), Fine("1", "2026-12-21", 4000), Fine("1", "2027-01-04", 2000)], ["fine_2026-12-14_1"]);
         var text = SettlementMessage.Build(new Settlement(Week, Now, [new("1", "김OO", 2, WeekOutcome.Fined, 2000)]),
-            new Dictionary<string, MemberLedger> { ["1"] = ledger }, [], Rules)[0];
+            new Dictionary<string, MemberLedger> { ["1"] = ledger }, [])[0];
         Assert.EndsWith("김OO  인증 2회\n  이번 벌금 2,000원 + 밀린 벌금 4,000원 (1주)\n  👉 낼 돈 6,000원", text);
     }
 
@@ -65,7 +64,7 @@ public class SettlementMessageTests
     {
         var ledger = MemberLedger.Build("1", [Fine("1", "2027-01-04", 2000), LedgerEntry.Payment("x", "1", 3000, "op", Now)]);
         var text = SettlementMessage.Build(new Settlement(Week, Now, [new("1", "김OO", 2, WeekOutcome.Fined, 2000)]),
-            new Dictionary<string, MemberLedger> { ["1"] = ledger }, [], Rules)[0];
+            new Dictionary<string, MemberLedger> { ["1"] = ledger }, [])[0];
         Assert.EndsWith("김OO  인증 2회\n  이번 벌금 2,000원 (납부 완료)", text);
     }
 
@@ -74,7 +73,7 @@ public class SettlementMessageTests
     {
         var results = Enumerable.Range(0, 200).Select(i => new WeekResult($"{i}", $"멤버{i}", 0, WeekOutcome.Fined, 6000)).ToList();
         var messages = SettlementMessage.Build(new Settlement(Week, Now, results),
-            results.ToDictionary(r => r.UserId, r => MemberLedger.Build(r.UserId, [Fine(r.UserId, "2027-01-04", 6000)])), [], Rules);
+            results.ToDictionary(r => r.UserId, r => MemberLedger.Build(r.UserId, [Fine(r.UserId, "2027-01-04", 6000)])), []);
         Assert.True(messages.Count > 1);
         Assert.All(messages, m => Assert.True(m.Length <= 4096));
         Assert.All(results, r => Assert.Single(messages, m => m.Contains(r.Name + "  ")));
