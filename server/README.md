@@ -39,12 +39,13 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 | `JOB_TOKEN` | GitHub Actions가 정산을 실행할 때 쓰는 토큰 |
 | `OPERATOR_IDS` | 첫 운영자의 텔레그램 ID. 여러 명이면 쉼표로 구분한다. 다른 운영자는 화면에서 추가한다 |
 | `TELEGRAM_LOGIN_SECRET` | 선택. BotFather의 Login Widget에서 받은 Client Secret. 있으면 일반 브라우저에서 "Sign in with Telegram"을 쓸 수 있다. BotFather에 `https://<앱 주소>/auth/callback`을 등록한다 |
+| `MEMBER_CHECK` | 선택. `off`면 정산 직전에 멤버가 그룹에 있는지 텔레그램에 묻지 않는다. 샘플 멤버가 실제 그룹에 없는 dev에서만 쓴다 |
 | `DASHBOARD_URL` | 미니 앱 주소 (`https://t.me/...`) |
 
 ## 주소
 
 - `POST /jobs/weekly-settlement`: 지난주를 정산하고 그룹에 올린다. `?week=2027-01-11`로 놓친 주차를 지정할 수 있다. 여러 번 실행해도 벌금과 메시지는 한 번만 생긴다.
-- `POST /telegram/webhook`: 인증 사진을 처리한다. 사진을 저장하면 며칠 인증인지 답장한다. 텔레그램 웹훅의 `allowed_updates`에 `message`가 있어야 한다. 운영 봇은 아직 기존 Firebase 함수가 처리한다.
+- `POST /telegram/webhook`: 인증 사진을 저장하고 며칠 인증인지 답장한다. 글을 쓰거나 들어온 사람을 멤버로 등록하고, 나가거나 추방된 사람을 뺀다. 텔레그램 웹훅의 `allowed_updates`에 `message`와 `chat_member`가 있어야 하고, 봇이 그룹 관리자여야 한다. 운영 봇은 아직 기존 Firebase 함수가 처리한다.
 - `POST /auth/telegram`: 텔레그램이 서명한 사용자 정보를 확인하고 로그인시킨다.
 - `/`, `/members`, `/paid`, `/rest/{id}`: 대시보드 화면. 그룹의 활성 멤버만 볼 수 있고 요청마다 확인한다.
 - `/ops`, `/ops/members`, `/ops/member/{id}`, `/ops/rest`, `/ops/bank`(거래내역 올리기와 입금 분류): 운영자 화면. 운영자인지 요청마다 확인한다.
@@ -64,5 +65,9 @@ dotnet test     # 에뮬레이터가 필요한 테스트는 건너뛴다
 ```bash
 ./deploy.sh extensive-reading-dev
 ```
+
+매주 정산은 `.github/workflows/settlement.yml`이 앱을 호출해서 실행한다. GitHub는 `main` 브랜치에서만 예약 실행을 하므로 자동 정산은 `main`에 합친 뒤부터 돈다.
+
+GitHub는 저장된 키 없이 Workload Identity로 GCP에 로그인한다. 각 프로젝트의 `github-deploy` 서비스 계정을 쓰며, 이 저장소의 정해진 브랜치(`dev`는 dev 프로젝트, `main`은 prod 프로젝트)에서만 쓸 수 있다. prod에는 아직 만들지 않았다.
 
 Docker는 필요 없다. .NET SDK가 이미지를 만들어 Artifact Registry에 올린다. Cloud Run의 환경 변수와 비밀값(Secret Manager)은 배포할 때 바뀌지 않는다.

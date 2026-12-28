@@ -26,10 +26,18 @@ public sealed class WebTests : IDisposable
     {
         public List<(string Method, JsonNode Body)> Calls { get; } = [];
         public bool Down { get; set; }
+        public Dictionary<long, object> Members { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Calls.Add((request.RequestUri!.Segments[^1], JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!));
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
+            if (request.RequestUri!.Segments[^1] == "getChatMember")
+            {
+                var found = Members.TryGetValue((long)body["user_id"]!, out var member) && !Down;
+                return new HttpResponseMessage(found ? HttpStatusCode.OK : HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { ok = found, result = member }) };
+            }
+
+            Calls.Add((request.RequestUri!.Segments[^1], body));
             return new HttpResponseMessage(Down ? HttpStatusCode.BadGateway : HttpStatusCode.OK) { Content = JsonContent.Create(new { ok = !Down }) };
         }
     }
@@ -904,10 +912,74 @@ public sealed class WebTests : IDisposable
         foreach (var r in new[] { await PostPhoto(1, "2027-01-11T21:00", photo: false), await PostPhoto(2, "2027-01-11T21:00", chat: -100888), await PostPhoto(3, "2027-01-11T21:00", bot: true) })
             r.EnsureSuccessStatusCode();
         Assert.Empty(telegram.Calls);
-        Assert.Empty(await Store.ListActiveMembersAsync());
+        Assert.Empty(await Store.CountCertificationsAsync(Week));
 
         telegram.Down = true;
         (await PostPhoto(4, "2027-01-11T21:00")).EnsureSuccessStatusCode();
         Assert.Equal(1, (await Store.CountCertificationsAsync(Week))["1"]);
+    }
+
+    private static object Person(long id, bool bot = false) => new { id, is_bot = bot, first_name = "새", last_name = "멤버" + id };
+
+    private async Task Hook(object update) => (await Post("/telegram/webhook", "X-Telegram-Bot-Api-Secret-Token", "hook", update)).EnsureSuccessStatusCode();
+
+    private static long Unix(string kst) => DateTimeOffset.Parse(kst + "+09:00").ToUnixTimeSeconds();
+
+    private Task Message(string kst, object from, object? senderChat = null, object[]? joined = null, object? left = null, long chat = -100777) => Hook(new
+    {
+        update_id = 1, message = new { message_id = 1, date = Unix(kst), chat = new { id = chat }, from, text = "안녕", sender_chat = senderChat, new_chat_members = joined, left_chat_member = left }
+    });
+
+    private Task Change(string kst, long user, string status, bool? isMember = null, bool bot = false, long chat = -100777) => Hook(new
+    {
+        update_id = 1, chat_member = new { chat = new { id = chat }, date = Unix(kst), from = Person(9), new_chat_member = new { user = Person(user, bot), status, is_member = isMember } }
+    });
+
+    private async Task<string> Active() => string.Join(",", (await Store.ListActiveMembersAsync()).Select(m => m.UserId).Order());
+
+    [EmulatorFact]
+    public async Task Writing_joining_and_leaving_keep_the_member_list_right()
+    {
+        await Message("2027-01-11T10:00", Person(1));
+        var member = Assert.Single(await Store.ListActiveMembersAsync());
+        Assert.Equal(("새 멤버1", DateTimeOffset.Parse("2027-01-11T10:00+09:00")), (member.Name, member.JoinedAt));
+
+        // Nobody's account, a bot, or another group.
+        await Message("2027-01-11T10:00", Person(777000), senderChat: new { id = -100999 });
+        await Message("2027-01-11T10:00", Person(5, bot: true));
+        await Message("2027-01-11T10:00", Person(6), chat: -100888);
+        await Change("2027-01-11T10:00", 6, "member", chat: -100888);
+        await Change("2027-01-11T10:00", 5, "member", bot: true);
+        await Change("2027-01-11T10:00", 6, "left"); // Never registered.
+        Assert.Equal("1", await Active());
+
+        await Change("2027-01-12T10:00", 2, "member");
+        await Message("2027-01-12T10:00", Person(1), joined: [Person(3), Person(5, bot: true)]);
+        Assert.Equal("1,2,3", await Active());
+
+        await Change("2027-01-13T10:00", 2, "kicked");
+        await Message("2027-01-13T10:00", Person(3), left: Person(3)); // The notice comes from the person who left.
+        Assert.Equal("1", await Active());
+        await Message("2027-01-13T09:59", Person(2)); // Written before leaving, delivered after.
+        await Change("2027-01-12T10:00", 2, "member");
+        Assert.Equal("1", await Active());
+
+        await Change("2027-01-14T10:00", 2, "restricted", isMember: true);
+        await Change("2027-01-14T10:00", 1, "restricted", isMember: false);
+        Assert.Equal("2", await Active());
+        Assert.Equal(DateTimeOffset.Parse("2027-01-12T10:00+09:00"), Assert.Single(await Store.ListActiveMembersAsync()).JoinedAt); // Coming back is not a new first week.
+        Assert.Empty(telegram.Calls);
+    }
+
+    [EmulatorFact]
+    public async Task Someone_whose_leaving_was_missed_is_not_fined()
+    {
+        foreach (var id in new[] { "1", "2", "3" }) await AddUser(id);
+        telegram.Members[1] = new { user = Person(1), status = "member" };
+        telegram.Members[2] = new { user = Person(2), status = "left" };
+        await RunJob(); // Telegram does not know 3, which is no proof of leaving.
+        Assert.Equal("1,3", await Active());
+        Assert.Equal((6000L, 0L, 6000L), ((await Store.GetLedgerAsync("1")).Outstanding, (await Store.GetLedgerAsync("2")).Outstanding, (await Store.GetLedgerAsync("3")).Outstanding));
+        Assert.Single(telegram.Calls);
     }
 }

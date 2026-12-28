@@ -6,15 +6,14 @@ namespace ExtensiveReading.Web;
 /// <summary>Saves a photo posted in the group as a certification and answers it, so the sender knows which day it counted for.</summary>
 public sealed class CertReceipts(ClubStore store, TelegramClient telegram, TimeProvider clock, ILogger<CertReceipts> log)
 {
-    public async Task HandleAsync(PhotoMessage message, CancellationToken ct)
+    public async Task HandleAsync(GroupMessage message, GroupPerson from, CancellationToken ct)
     {
-        // Anonymous admins and channels post through a bot account, so there is nobody to credit.
-        if (message.Photo is not { Count: > 0 } photo || message.From is not { IsBot: false } from) return;
+        if (message.Photo is not { Count: > 0 } photo) return;
 
         var at = DateTimeOffset.FromUnixTimeSeconds(message.Date);
-        var user = from.Id.ToString();
+        var user = from.UserId;
         var isNew = await store.SaveCertificationAsync(
-            new PostedPhoto(user, from.FirstName, from.LastName, from.Username, message.MessageId, message.AlbumId, photo[^1].FileId, message.Caption ?? "", at),
+            new PostedPhoto(from, message.MessageId, message.AlbumId, photo[^1].FileId, message.Caption ?? "", at),
             clock.GetUtcNow(), ct);
         if (!isNew) return; // Another photo of the same album, or Telegram sending the same message again.
 

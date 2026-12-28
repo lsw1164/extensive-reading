@@ -13,6 +13,7 @@ public sealed class WeeklySettlementJob(
     {
         var now = clock.GetUtcNow();
         var week = requested ?? CertWeek.At(now).AddWeeks(-1);
+        if (settings.ChecksMembers && await store.FindSettlementAsync(week, ct) is null) await RemoveMissingAsync(now, ct);
         var settlement = await store.SettleAsync(week, now, ct);
         if (settlement.PostedAt is not null) return (week, false);
 
@@ -34,5 +35,16 @@ public sealed class WeeklySettlementJob(
         await store.MarkSettlementPostedAsync(week, clock.GetUtcNow(), CancellationToken.None);
         log.LogInformation("Posted settlement for {Week} with {Count} members", week, settlement.Results.Count);
         return (week, true);
+    }
+
+    /// <summary>Catches anyone whose leaving was missed, so they are not fined.</summary>
+    private async Task RemoveMissingAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var member in await store.ListActiveMembersAsync(ct))
+        {
+            var isIn = await telegram.IsInGroupAsync(member.UserId, ct);
+            if (isIn == false) await store.MarkLeftAsync(member.UserId, now, ct);
+            if (isIn != true) log.LogWarning("Member {UserId} is {State}", member.UserId, isIn is null ? "unknown to Telegram and kept" : "no longer in the group");
+        }
     }
 }

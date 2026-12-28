@@ -76,7 +76,7 @@ internal static class Mapping
 
     private static string? Text(DocumentSnapshot d, string field) => d.TryGetValue<string?>(field, out var v) ? v : null;
 
-    private static DateTimeOffset? Time(DocumentSnapshot d, string field) => d.TryGetValue<DateTimeOffset?>(field, out var v) ? v : null;
+    internal static DateTimeOffset? Time(DocumentSnapshot d, string field) => d.TryGetValue<DateTimeOffset?>(field, out var v) ? v : null;
 
     private static CertWeek? Week(DocumentSnapshot d, string field) => Text(d, field) is { } v ? CertWeek.Parse(v) : null;
 }

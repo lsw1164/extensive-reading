@@ -20,6 +20,21 @@ public sealed class TelegramClient(HttpClient http, AppSettings settings)
         chat_id = chatId, text, disable_notification = true, reply_parameters = new { message_id = messageId, allow_sending_without_reply = true }
     }, ct);
 
+    /// <summary>Whether someone is in the group now, or null when Telegram cannot say.</summary>
+    public async Task<bool?> IsInGroupAsync(string userId, CancellationToken ct)
+    {
+        if (!long.TryParse(userId, out var id)) return null;
+        try
+        {
+            return (await CallAsync("getChatMember", new { chat_id = settings.GroupChatId, user_id = id }, ct)) is { Ok: true, Result: { } result }
+                ? result.Deserialize<TelegramMembership>()?.IsIn : null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
     private async Task SendAsync(Func<string, object> body, CancellationToken ct)
     {
         var reply = await CallAsync("sendMessage", body(settings.GroupChatId), ct);
@@ -36,18 +51,19 @@ public sealed class TelegramClient(HttpClient http, AppSettings settings)
         using var response = await http.PostAsJsonAsync($"https://api.telegram.org/bot{settings.BotToken}/{method}", body, ct);
         try
         {
-            return await response.Content.ReadFromJsonAsync<Reply>(ct) ?? new Reply(false, "empty reply", null);
+            return await response.Content.ReadFromJsonAsync<Reply>(ct) ?? new Reply(false, "empty reply", null, null);
         }
         catch (JsonException)
         {
-            return new Reply(false, $"HTTP {(int)response.StatusCode}", null);
+            return new Reply(false, $"HTTP {(int)response.StatusCode}", null, null);
         }
     }
 
     private sealed record Reply(
         [property: JsonPropertyName("ok")] bool Ok,
         [property: JsonPropertyName("description")] string? Description,
-        [property: JsonPropertyName("parameters")] ReplyParameters? Parameters)
+        [property: JsonPropertyName("parameters")] ReplyParameters? Parameters,
+        [property: JsonPropertyName("result")] JsonElement? Result)
     {
         public void ThrowIfFailed(string method)
         {

@@ -1,0 +1,45 @@
+name: Weekly settlement
+
+# Asks the .NET app to settle last week. The app does the work, and running it again changes nothing.
+# GitHub runs schedules only from main, which settles prod. A push to dev that changes this file tries it on dev.
+on:
+  schedule:
+    - cron: "1 17 * * 0" # Monday 02:01 KST
+  push:
+    branches: [dev]
+    paths: [".github/workflows/settlement.yml"]
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Monday of a missed week, such as 2027-01-11. Empty for last week."
+
+permissions:
+  contents: read
+  id-token: write # Signs in to Google Cloud without a stored key.
+
+concurrency:
+  group: settlement-${{ github.ref }}
+
+jobs:
+  settle:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PROJECT: ${{ github.ref == 'refs/heads/main' && 'extensive-reading-prod' || 'extensive-reading-dev' }}
+      PROJECT_NUMBER: ${{ github.ref == 'refs/heads/main' && '607994046186' || '262256795851' }}
+      WEEK: ${{ inputs.week }}
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/extensive-reading
+          service_account: github-deploy@${{ env.PROJECT }}.iam.gserviceaccount.com
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Settle
+        run: |
+          url="$(gcloud run services describe extensive-reading --project "$PROJECT" --region us-central1 --format='value(status.url)')"
+          token="$(gcloud secrets versions access latest --secret job-token --project "$PROJECT")"
+          echo "::add-mask::$token"
+          printf 'Authorization: Bearer %s\n' "$token" |
+            curl --silent --show-error --fail-with-body --max-time 120 --request POST --header @- --get --data-urlencode "week=$WEEK" "$url/jobs/weekly-settlement"

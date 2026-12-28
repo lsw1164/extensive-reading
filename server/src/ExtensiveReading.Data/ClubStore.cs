@@ -89,27 +89,15 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         return [.. snap.Documents.Select(d => new CertEvent(d.GetValue<string>("user_id"), d.GetValue<DateTimeOffset>("telegram_date")))];
     }
 
-    /// <summary>Saves a photo as a certification and its sender as a member. False when it, or its album, was already saved.</summary>
+    /// <summary>Saves a photo as a certification. False when it, or its album, was already saved.</summary>
     public async Task<bool> SaveCertificationAsync(PostedPhoto photo, DateTimeOffset now, CancellationToken ct = default)
     {
-        var name = string.Join(" ", new[] { photo.FirstName, photo.LastName }.Where(n => !string.IsNullOrWhiteSpace(n)));
-        if (name == "") name = photo.Username ?? $"user_{photo.UserId}";
-
-        var user = db.Collection(DbPaths.Users).Document(photo.UserId);
-        var member = new Dictionary<string, object?>
-        {
-            ["user_id"] = photo.UserId, ["chat_id"] = chatId, ["display_name"] = name, ["username"] = photo.Username,
-            ["first_name"] = photo.FirstName, ["last_name"] = photo.LastName, ["is_active"] = true, ["updated_at"] = now
-        };
-        if (!(await user.GetSnapshotAsync(ct)).Exists) member["joined_at"] = member["created_at"] = now;
-        await user.SetAsync(member, SetOptions.MergeAll, ct);
-
         var id = $"tg_{chatId}_{(photo.AlbumId is { } album ? "album_" + album : photo.MessageId)}";
         try
         {
             await db.Collection(DbPaths.CertEvents).Document(id).CreateAsync(new Dictionary<string, object?>
             {
-                ["event_id"] = id, ["chat_id"] = chatId, ["message_id"] = photo.MessageId, ["user_id"] = photo.UserId, ["user_name"] = name,
+                ["event_id"] = id, ["chat_id"] = chatId, ["message_id"] = photo.MessageId, ["user_id"] = photo.From.UserId, ["user_name"] = photo.From.Name,
                 ["caption"] = photo.Caption, ["photo_file_id"] = photo.FileId, ["telegram_date"] = photo.At, ["created_at"] = now
             }, ct);
             return true;
@@ -119,6 +107,38 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
             return false;
         }
     }
+
+    /// <summary>Someone wrote in the group, so they are a member. Ignored when they left after writing it: Telegram may deliver out of order.</summary>
+    public Task SeeMemberAsync(GroupPerson person, DateTimeOffset at, CancellationToken ct = default) => SaveMemberAsync(person, true, at, false, ct);
+
+    /// <summary>Someone came in, left or was removed. Their fines and certifications stay either way.</summary>
+    public Task SetMembershipAsync(GroupPerson person, bool isIn, DateTimeOffset at, CancellationToken ct = default) => SaveMemberAsync(person, isIn, at, true, ct);
+
+    /// <summary>For someone found missing from the group, when their name is not at hand.</summary>
+    public Task MarkLeftAsync(string userId, DateTimeOffset at, CancellationToken ct = default) =>
+        db.Collection(DbPaths.Users).Document(userId).UpdateAsync(
+            new Dictionary<string, object> { ["is_active"] = false, ["membership_at"] = at, ["updated_at"] = at }, cancellationToken: ct);
+
+    private Task SaveMemberAsync(GroupPerson person, bool isActive, DateTimeOffset at, bool isChange, CancellationToken ct) =>
+        db.RunTransactionAsync(async tx =>
+        {
+            var user = db.Collection(DbPaths.Users).Document(person.UserId);
+            var saved = await tx.GetSnapshotAsync(user);
+            if (!saved.Exists && !isActive) return; // Left without ever being registered.
+            if (Mapping.Time(saved, "membership_at") is { } known && (known > at || (known == at && !isChange))) return;
+
+            var member = new Dictionary<string, object?>
+            {
+                ["user_id"] = person.UserId, ["chat_id"] = chatId, ["display_name"] = person.Name, ["username"] = person.Username,
+                ["first_name"] = person.FirstName, ["last_name"] = person.LastName, ["is_active"] = isActive
+            };
+            if (!isChange && member.All(f => saved.TryGetValue<object?>(f.Key, out var v) && Equals(v, f.Value))) return; // Most messages change nothing.
+
+            member["updated_at"] = at;
+            if (isChange) member["membership_at"] = at;
+            if (!saved.Exists) member["joined_at"] = member["created_at"] = at;
+            tx.Set(user, member, SetOptions.MergeAll);
+        }, cancellationToken: ct);
 
     // Fine policies
 
@@ -417,6 +437,12 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     }
 }
 
+/// <summary>A Telegram account as it appears in the group.</summary>
+public sealed record GroupPerson(string UserId, string? FirstName, string? LastName, string? Username)
+{
+    public string Name => string.Join(" ", new[] { FirstName, LastName }.Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } name
+        ? name : Username ?? $"user_{UserId}";
+}
+
 /// <summary>A photo as Telegram delivered it.</summary>
-public sealed record PostedPhoto(
-    string UserId, string? FirstName, string? LastName, string? Username, long MessageId, string? AlbumId, string FileId, string Caption, DateTimeOffset At);
+public sealed record PostedPhoto(GroupPerson From, long MessageId, string? AlbumId, string FileId, string Caption, DateTimeOffset At);

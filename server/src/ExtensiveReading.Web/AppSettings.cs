@@ -10,6 +10,9 @@ public sealed record AppSettings(
     /// <summary>Client Secret from BotFather. Without it, only the Mini App can sign in.</summary>
     public string? LoginSecret { get; init; }
 
+    /// <summary>Asks Telegram before each settlement who is still in the group. Off in dev, whose sample members are not in its group.</summary>
+    public bool ChecksMembers { get; init; } = true;
+
     public static AppSettings From(IConfiguration config)
     {
         string Required(string name) =>
@@ -24,6 +27,7 @@ public sealed record AppSettings(
             config["DASHBOARD_URL"] is { Length: > 0 } url ? url : null)
         {
             LoginSecret = config["TELEGRAM_LOGIN_SECRET"] is { Length: > 0 } secret ? secret : null,
+            ChecksMembers = config["MEMBER_CHECK"] != "off",
             OperatorIds = (config["OPERATOR_IDS"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet()
         };
     }
