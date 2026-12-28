@@ -45,7 +45,7 @@
                                     <option value="">멤버 고르기</option>
                                     @foreach (var a in accounts)
                                     {
-                                        <option value="@a.Id">@a.Name@(a.RealName is null ? "" : $" ({a.RealName})") · 남은 벌금 @SettlementMessage.Won(Owed(a.Id))</option>
+                                        <option value="@a.Id">@a.Name@(a.IsActive ? "" : " (나감)")@(a.RealName is null ? "" : $" ({a.RealName})") · 남은 벌금 @SettlementMessage.Won(Owed(a.Id))</option>
                                     }
                                 </select>
                             </OpsForm>
@@ -124,7 +124,7 @@
         await Task.WhenAll(s, r, h, a, l, c);
         (state, handled, ledgers) = (await s, await h, await l);
         review = [.. (await r).OrderBy(t => t.At)];
-        accounts = [.. (await a).OrderByDescending(x => Owed(x.Id) > 0).ThenBy(x => x.Name, StringComparer.Ordinal)];
+        accounts = [.. (await a).OrderByDescending(x => x.IsActive).ThenByDescending(x => Owed(x.Id) > 0).ThenBy(x => x.Name, StringComparer.Ordinal)];
         var claims = await c;
         // Only reports older than the statement: a later one cannot be in it yet.
         missing = [.. accounts.Where(x => state?.Through is { } t && claims.TryGetValue(x.Id, out var at) && at <= t)

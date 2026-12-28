@@ -30,7 +30,7 @@
                 </tbody>
             </table>
         }
-        <p class="small mute">입금은 통장이나 운영자가 확인한 금액이에요. 이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저 나와요.</p>
+        <p class="small mute">입금은 통장이나 운영자가 확인한 금액이에요. 이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저, 나간 사람은 맨 아래에 나와요.</p>
     }
 </main>
 
@@ -45,6 +45,6 @@
         await Task.WhenAll(accounts, ledgers);
         var byUser = await ledgers;
         rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && (l.Charged > 0 || l.Received > 0)).Select(a => (a, byUser[a.Id]))
-            .OrderByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding).ThenBy(r => r.a.Name, StringComparer.Ordinal)];
+            .OrderByDescending(r => r.a.IsActive).ThenByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding).ThenBy(r => r.a.Name, StringComparer.Ordinal)];
     }
 }

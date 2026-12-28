@@ -749,4 +749,27 @@ public sealed class WebTests : IDisposable
         Assert.Contains("모두 낸 멤버 1명 멤버 입금 남음 멤버2 실명 없음 · 벌금 12,000원 13,000원 0원", page);
         Assert.Contains("벌금 12,000원 입금 5,000원 면책 2,000원 남음 5,000원", Text(await Html(op, "/ops/member/1")));
     }
+
+    [EmulatorFact]
+    public async Task People_who_left_come_last_even_when_they_owe_more()
+    {
+        foreach (var id in new[] { "1", "2", "3" }) await AddUser(id);
+        await RunJob();
+        var op = await Operator();
+        await Do(op, "opening", "1", ("amount", "50000"));
+        await Press(1);
+        await Do(op, "opening", "3", ("amount", "4000"));
+        await factory.Services.GetRequiredService<FirestoreDb>().Collection(DbPaths.Users).Document("1").UpdateAsync("is_active", false);
+        await Bank(op, "bank-start", ("start", "2027-01-11"));
+        await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00", Deposit("2027.01.12 10:00:00", "2,000", "2,000", "누구지")));
+
+        foreach (var page in new[] { "/ops", "/ops/members", "/ops/bank" })
+        {
+            var html = await Html(op, page);
+            html = html[html.IndexOf("</nav>", StringComparison.Ordinal)..];
+            var order = new[] { "멤버2", "멤버3", "멤버1" }.Select(n => html.IndexOf(n, StringComparison.Ordinal)).ToList();
+            Assert.True(order[0] > 0 && order[1] > 0 && order[2] > order[0] && order[2] > order[1], $"{page}: {string.Join(",", order)}");
+            Assert.Contains("나감", html);
+        }
+    }
 }
