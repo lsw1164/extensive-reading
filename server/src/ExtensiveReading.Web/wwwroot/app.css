@@ -37,3 +37,14 @@ li b{display:block}
 .act{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
 label{display:block;margin-top:16px;font-weight:600;font-size:14px}
 select{display:block;width:100%;min-height:46px;margin-top:4px;padding:8px 12px;border:1px solid var(--soft);border-radius:10px;background:var(--bg);font-size:16px}
+.tabs{display:flex;gap:6px;padding:10px 16px}
+b .small{margin-left:6px;font-weight:400}
+.tabs .btn{flex:1;padding:8px 6px}
+.tabs [aria-current]{background:var(--blue);color:#fff}
+input:not([type=hidden],[type=checkbox]){display:block;width:100%;min-height:46px;margin-top:4px;padding:8px 12px;border:1px solid var(--soft);border-radius:10px;background:var(--bg);color:inherit;font:inherit}
+details{border-bottom:1px solid var(--line)}
+summary{min-height:48px;display:flex;align-items:center;font-weight:600;color:var(--link);cursor:pointer}
+summary::before{content:"+";width:20px}
+details[open]>summary::before{content:"−"}
+details>form{padding-bottom:16px}
+li>details{flex-basis:100%;border:0}

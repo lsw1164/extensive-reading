@@ -1,0 +1,17 @@
+@inject Viewer Viewer
+
+@if (Viewer.IsOperator)
+{
+    <nav class="wrap tabs" aria-label="메뉴">
+        @foreach (var (id, href, text) in Tabs)
+        {
+            <a class="btn" href="@href" aria-current="@(id == Current ? "page" : null)">@text</a>
+        }
+    </nav>
+}
+
+@code {
+    [Parameter] public string Current { get; set; } = "";
+
+    private static readonly (string, string, string)[] Tabs = [("me", "/", "내 현황"), ("pay", "/ops", "납부"), ("members", "/ops/members", "멤버"), ("rest", "/ops/rest", "휴독")];
+}

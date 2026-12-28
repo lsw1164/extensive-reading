@@ -31,7 +31,10 @@ services.AddSingleton(sp => new ClubStore(
     sp.GetRequiredService<FirestoreDb>(), sp.GetRequiredService<AppSettings>().GroupChatId, sp.GetRequiredService<ClubRules>()));
 services.AddHttpClient<TelegramClient>();
 services.AddScoped<WeeklySettlementJob>();
+services.AddScoped<GroupNotices>();
 services.AddScoped<PaymentReports>();
+services.AddScoped<OperatorActions>();
+services.AddSingleton<Flash>();
 services.AddScoped<TelegramUpdateHandler>();
 
 if (preview && builder.Configuration["DEV_TELEGRAM"] == "1") services.AddHostedService<DevTelegramPolling>();
@@ -47,7 +50,8 @@ services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).Ad
     o.ExpireTimeSpan = TimeSpan.FromDays(1);
     if (!preview) InsideTelegram(o.Cookie);
 });
-services.AddAuthorizationBuilder().AddPolicy("member", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement()));
+services.AddAuthorizationBuilder().AddPolicy("member", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement()))
+    .AddPolicy("operator", p => p.RequireAuthenticatedUser().AddRequirements(new ActiveMemberRequirement(), new OperatorRequirement()));
 services.AddAntiforgery(o =>
 {
     if (!preview) InsideTelegram(o.Cookie);
@@ -120,12 +124,13 @@ actions.MapPost("/paid", async (Viewer viewer, PaymentReports reports, Cancellat
     return Results.LocalRedirect("/?done=paid");
 });
 
-actions.MapPost("/rest", async ([FromForm] string passId, [FromForm] string start, Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+actions.MapPost("/rest", async ([FromForm] string passId, [FromForm] string start, Viewer viewer, ClubStore store, GroupNotices notices, TimeProvider clock, CancellationToken ct) =>
 {
     if (!DateOnly.TryParseExact(start, "yyyy-MM-dd", out var monday) || monday.DayOfWeek != DayOfWeek.Monday) return Results.BadRequest();
     try
     {
-        await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, all) => pass.Use(new CertWeek(monday), all, clock.GetUtcNow()), ct);
+        var pass = await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, all) => pass.Use(new CertWeek(monday), all, clock.GetUtcNow()), ct);
+        await notices.SendAsync($"📚 {viewer.Member.Name} 님이 휴독을 신청했어요.\n{RestText.Period(pass)} ({pass.Weeks}주)", ct);
     }
     catch (RuleViolationException)
     {
@@ -135,11 +140,12 @@ actions.MapPost("/rest", async ([FromForm] string passId, [FromForm] string star
     return Results.LocalRedirect("/?done=rest");
 });
 
-actions.MapPost("/rest/cancel", async ([FromForm] string passId, Viewer viewer, ClubStore store, TimeProvider clock, CancellationToken ct) =>
+actions.MapPost("/rest/cancel", async ([FromForm] string passId, Viewer viewer, ClubStore store, GroupNotices notices, TimeProvider clock, CancellationToken ct) =>
 {
     try
     {
         await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, _) => pass.CancelUse(clock.GetUtcNow()), ct);
+        await notices.SendAsync($"📚 {viewer.Member.Name} 님이 휴독 신청을 취소했어요.", ct);
     }
     catch (RuleViolationException)
     {
@@ -148,6 +154,22 @@ actions.MapPost("/rest/cancel", async ([FromForm] string passId, Viewer viewer, 
 
     return Results.LocalRedirect("/?done=rest-cancelled");
 });
+
+// Every operator button. The member is null for actions about the whole group.
+actions.MapPost("/ops/{action}", async (string action, HttpRequest request, OperatorActions ops, Flash flash, CancellationToken ct) =>
+{
+    var form = await request.ReadFormAsync(ct);
+    var user = form["user"].ToString();
+    var page = user.Length > 0 ? "/ops/member/" + Uri.EscapeDataString(user) : "/ops/rest";
+    try
+    {
+        return Results.LocalRedirect($"{page}?done={flash.Hide(await ops.RunAsync(action, user, form, ct))}");
+    }
+    catch (RuleViolationException e)
+    {
+        return Results.LocalRedirect($"{page}?problem={flash.Hide(e.Message)}");
+    }
+}).RequireAuthorization("operator");
 
 // Called by GitHub Actions. ?week=2027-01-11 settles a week that was missed.
 app.MapPost("/jobs/weekly-settlement", async (HttpRequest request, WeeklySettlementJob job, DateOnly? week, CancellationToken ct) =>

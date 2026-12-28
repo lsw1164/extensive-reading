@@ -10,18 +10,32 @@ public sealed class Viewer
 {
     private Member? member;
     public Member Member { get => member ?? throw new InvalidOperationException("The request was not authorized."); set => member = value; }
+    public bool IsLoaded => member is not null;
+    public bool IsOperator { get; set; }
 }
 
 public sealed class ActiveMemberRequirement : IAuthorizationRequirement;
 
-/// <summary>Asked on every request, so someone who leaves the group loses access at once.</summary>
-public sealed class ActiveMemberHandler(ClubStore store, Viewer viewer) : AuthorizationHandler<ActiveMemberRequirement>
+public sealed class OperatorRequirement : IAuthorizationRequirement;
+
+/// <summary>Asked on every request, so someone who leaves the group or stops being an operator loses access at once.</summary>
+public sealed class ActiveMemberHandler(ClubStore store, Viewer viewer, AppSettings settings) : IAuthorizationHandler
 {
-    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ActiveMemberRequirement requirement)
+    public async Task HandleAsync(AuthorizationHandlerContext context)
     {
         if (context.User.FindFirstValue(ClaimTypes.NameIdentifier) is not { } id) return;
-        if (await store.FindActiveMemberAsync(id) is not { } member) return;
-        viewer.Member = member;
-        context.Succeed(requirement);
+        if (!viewer.IsLoaded)
+        {
+            var (member, isOperator) = (store.FindActiveMemberAsync(id), store.IsOperatorAsync(id));
+            await Task.WhenAll(member, isOperator);
+            if (await member is not { } found) return;
+            viewer.Member = found;
+            viewer.IsOperator = await isOperator || settings.OperatorIds.Contains(id);
+        }
+
+        foreach (var requirement in context.PendingRequirements.ToList())
+        {
+            if (requirement is ActiveMemberRequirement || (requirement is OperatorRequirement && viewer.IsOperator)) context.Succeed(requirement);
+        }
     }
 }

@@ -45,6 +45,7 @@ public sealed class WebTests : IDisposable
         b.UseSetting("TELEGRAM_BOT_TOKEN", "test-bot");
         b.UseSetting("TELEGRAM_WEBHOOK_SECRET_TOKEN", "hook");
         b.UseSetting("JOB_TOKEN", "job");
+        b.UseSetting("OPERATOR_IDS", "9");
         b.UseSetting("DASHBOARD_URL", "https://t.me/test_bot/app");
         b.ConfigureTestServices(s =>
         {
@@ -276,5 +277,164 @@ public sealed class WebTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await factory.CreateClient().GetAsync("/dev/1")).StatusCode);
         var cookie = (await Browser().PostAsJsonAsync("/auth/telegram", new { initData = TelegramInitDataTests.Sign("1", Now) })).Headers.GetValues("Set-Cookie").Single();
         Assert.All(new[] { "secure", "samesite=none", "httponly", "partitioned" }, part => Assert.Contains(part, cookie, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Operators
+
+    private List<string> Notices => [.. telegram.Calls.Where(c => c.Method == "sendMessage").Select(c => (string)c.Body["text"]!)];
+
+    private async Task<HttpClient> Operator()
+    {
+        await AddUser("9");
+        return await SignIn("9");
+    }
+
+    /// <summary>Sends an operator form and returns the page it leads to.</summary>
+    private static async Task<string> Do(HttpClient browser, string action, string user, params (string, string)[] fields)
+    {
+        var reply = await Submit(browser, "/ops/member/1", "/actions/ops/" + action, [("user", user), .. fields]);
+        Assert.Equal(HttpStatusCode.Redirect, reply.StatusCode);
+        return await Html(browser, reply.Headers.Location!.ToString());
+    }
+
+    [EmulatorFact]
+    public async Task Members_cannot_open_or_use_operator_screens()
+    {
+        await AddUser("1");
+        await RunJob();
+        var member = await SignIn("1");
+        foreach (var page in new[] { "/ops", "/ops/members", "/ops/member/1", "/ops/rest" })
+        {
+            Assert.Equal("/not-member", (await member.GetAsync(page)).Headers.Location!.AbsolutePath);
+        }
+
+        var forbidden = await Submit(member, "/paid", "/actions/ops/waive", ("user", "1"), ("charge", "fine_2027-01-11_1"), ("reason", "x"));
+        Assert.Equal("/not-member", forbidden.Headers.Location!.AbsolutePath);
+        await Submit(member, "/paid", "/actions/ops/operator-add", ("user", "1"));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Unpaid);
+        Assert.False(await Store.IsOperatorAsync("1"));
+        Assert.DoesNotContain("/ops", await Html(member, "/"));
+    }
+
+    [EmulatorFact]
+    public async Task Added_operator_gets_in_and_loses_access_when_removed()
+    {
+        await AddUser("1");
+        var first = await Operator();
+        var second = await SignIn("1");
+        await Do(first, "operator-add", "1");
+        Assert.Equal(HttpStatusCode.OK, (await second.GetAsync("/ops")).StatusCode);
+        await Do(first, "operator-remove", "1");
+        Assert.Equal(HttpStatusCode.Redirect, (await second.GetAsync("/ops")).StatusCode);
+        Assert.Contains("설정으로 지정한 운영자", await Do(first, "operator-remove", "9"));
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/ops")).StatusCode);
+    }
+
+    [EmulatorFact]
+    public async Task Confirming_part_of_a_reported_payment_announces_it_once_and_leaves_the_rest_unpaid()
+    {
+        await AddUser("1");
+        await RunJob("?week=2027-01-04");
+        await RunJob();
+        await Press(1);
+        var op = await Operator();
+        telegram.Calls.Clear();
+        var payment = ("payment", Guid.NewGuid().ToString());
+
+        Assert.Contains("6,000원 납부를 확인했어요", await Do(op, "pay", "1", payment, ("amount", "6,000")));
+        Assert.Contains("이미 처리한 납부", await Do(op, "pay", "1", payment, ("amount", "6,000")));
+
+        Assert.Equal("✅ 멤버1 님의 벌금 6,000원 납부가 확인됐어요.", Assert.Single(Notices));
+        var ledger = await Store.GetLedgerAsync("1");
+        Assert.Equal((6000L, 0L), (ledger.Unpaid, ledger.AwaitingConfirmation));
+
+        foreach (var bad in new[] { "0", "-5", "abc", "99999999999" }) await Do(op, "pay", "1", ("payment", Guid.NewGuid().ToString()), ("amount", bad));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Unpaid);
+        Assert.Single(Notices);
+    }
+
+    [EmulatorFact]
+    public async Task Rejected_report_waiver_and_void_change_the_ledger_quietly()
+    {
+        await AddUser("1");
+        await RunJob();
+        await Press(1);
+        var op = await Operator();
+        telegram.Calls.Clear();
+        const string charge = "fine_2027-01-11_1";
+
+        await Do(op, "reject", "1");
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Unpaid);
+
+        await Do(op, "waive", "1", ("charge", charge), ("amount", "2000"), ("reason", "병원"));
+        Assert.Equal(4000, (await Store.GetLedgerAsync("1")).Unpaid);
+        Assert.Contains("사유를 적어", await Do(op, "waive", "1", ("charge", charge), ("amount", ""), ("reason", " ")));
+        await Do(op, "waive", "1", ("charge", charge), ("amount", ""), ("reason", "병원"));
+        Assert.Equal(0, (await Store.GetLedgerAsync("1")).Outstanding);
+
+        var waivers = (await Store.ListEntriesAsync("1")).Where(e => e.Kind == EntryKind.Waiver).ToList();
+        await Do(op, "void", "1", ("entry", waivers.Single(e => e.Amount == 4000).Id));
+        Assert.Equal(4000, (await Store.GetLedgerAsync("1")).Unpaid);
+        Assert.Empty(Notices);
+    }
+
+    [EmulatorFact]
+    public async Task Real_names_and_other_peoples_fines_reach_operators_only()
+    {
+        await AddUser("1");
+        await AddUser("2");
+        await RunJob();
+        var op = await Operator();
+        await Do(op, "names", "1", ("real", " 김하늘 "), ("payers", "김바다, ,김바다"));
+        Assert.Contains("김하늘", await Html(op, "/ops/members"));
+        Assert.Equal(["김바다"], (await Store.FindAccountAsync("1"))!.PayerNames);
+        Assert.Contains("6,000원 미납", await Html(op, "/?who=1"));
+        Assert.DoesNotContain("href=\"/paid\"", await Html(op, "/?who=1"));
+        Assert.Contains("<base href=\"/\"", await Html(op, "/ops/member/1")); // Without it, scripts and styles are missing on nested pages.
+
+        var member = await SignIn("2");
+        foreach (var page in new[] { "/?who=1", "/members", "/" }) Assert.DoesNotContain("김하늘", await Html(member, page));
+    }
+
+    [EmulatorFact]
+    public async Task Mistaken_opening_balance_can_be_entered_again()
+    {
+        await AddUser("1");
+        var op = await Operator();
+        await Do(op, "opening", "1", ("amount", "40000"));
+        Assert.Contains("이미 등록", await Do(op, "opening", "1", ("amount", "4000")));
+        await Do(op, "void", "1", ("entry", "opening_1"));
+        await Do(op, "opening", "1", ("amount", "4000"));
+        Assert.Equal(4000, (await Store.GetLedgerAsync("1")).Unpaid);
+    }
+
+    [EmulatorFact]
+    public async Task Operators_manage_passes_and_group_rest_weeks()
+    {
+        await AddUser("1");
+        var op = await Operator();
+        await Do(op, "grant", "1", ("weeks", "2"), ("reason", "출장"));
+        var pass = Assert.Single(await Store.ListPassesAsync("1"), p => p.Reason == "출장");
+        await Do(op, "pass-weeks", "1", ("pass", pass.Id), ("weeks", "8"));
+        Assert.Equal(8, (await Store.ListPassesAsync("1")).Single(p => p.Id == pass.Id).Weeks);
+        await Do(op, "pass-revoke", "1", ("pass", pass.Id));
+        Assert.True((await Store.ListPassesAsync("1")).Single(p => p.Id == pass.Id).IsRevoked);
+
+        await Submit(op, "/ops/rest", "/actions/ops/group-rest", ("week", "2027-01-18"));
+        Assert.Contains(CertWeek.Parse("2027-01-18"), await Store.ListGroupRestWeeksAsync());
+        await Submit(op, "/ops/rest", "/actions/ops/group-rest-remove", ("week", "2027-01-18"));
+        await Submit(op, "/ops/rest", "/actions/ops/group-rest", ("week", "2027-01-11"));
+        Assert.Empty(await Store.ListGroupRestWeeksAsync());
+    }
+
+    [EmulatorFact]
+    public async Task Rest_request_and_cancellation_are_announced()
+    {
+        await AddUser("1");
+        var browser = await SignIn("1");
+        await browser.GetAsync("/");
+        await Submit(browser, "/rest/annual_2027_1", "/actions/rest", ("passId", "annual_2027_1"), ("start", "2027-01-25"));
+        await Submit(browser, "/", "/actions/rest/cancel", ("passId", "annual_2027_1"));
+        Assert.Equal(["📚 멤버1 님이 휴독을 신청했어요.\n1/25 ~ 2/22 새벽 2시 (4주)", "📚 멤버1 님이 휴독 신청을 취소했어요."], Notices);
     }
 }

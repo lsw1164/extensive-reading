@@ -1,0 +1,47 @@
+@page "/ops/members"
+@attribute [Authorize(Policy = "operator")]
+@inject ClubStore Store
+@inject TimeProvider Clock
+
+<PageTitle>멤버 관리</PageTitle>
+<OpsTabs Current="members" />
+<main class="wrap end">
+    @if (accounts is not null)
+    {
+        var missing = accounts.Count(a => a.IsActive && a.RealName is null);
+        <h2>멤버 @accounts.Count(a => a.IsActive)명 @if (missing > 0) { <span class="bad">실명 없음 @(missing)명</span> }</h2>
+        <ul>
+            @foreach (var a in accounts)
+            {
+                var owed = ledgers.GetValueOrDefault(a.Id)?.Outstanding ?? 0;
+                <li>
+                    <a class="line" href="/ops/member/@Uri.EscapeDataString(a.Id)">
+                        <b>@a.Name @if (a.Username is not null) { <span class="small mute">@("@" + a.Username)</span> }</b>
+                        <span class="small @(a.RealName is null ? "bad" : "mute")">@(a.RealName is null ? "실명 없음" : $"실명 {a.RealName}{(Shared(a) ? " (같은 이름 있음)" : "")}")</span>
+                    </a>
+                    <span class="small mute">@(a.IsActive ? RestText.For(a.Id, week, passes, groupRests) ?? "활동 중" : "나감")@(owed > 0 ? " · " + SettlementMessage.Won(owed) : "")</span>
+                </li>
+            }
+        </ul>
+        <p class="small mute">그룹에서 글을 쓴 적이 없는 사람은 목록에 없을 수 있어요. 메시지를 하나 남기면 등록돼요.</p>
+    }
+</main>
+
+@code {
+    private IReadOnlyList<MemberAccount>? accounts;
+    private IReadOnlyDictionary<string, MemberLedger> ledgers = new Dictionary<string, MemberLedger>();
+    private IReadOnlyList<RestPass> passes = [];
+    private IReadOnlySet<CertWeek> groupRests = new HashSet<CertWeek>();
+    private CertWeek week;
+
+    protected override async Task OnInitializedAsync()
+    {
+        week = CertWeek.At(Clock.GetUtcNow());
+        var (a, l, p, g) = (Store.ListAccountsAsync(), Store.ListLedgersAsync(), Store.ListAllPassesAsync(), Store.ListGroupRestWeeksAsync());
+        await Task.WhenAll(a, l, p, g);
+        (ledgers, passes, groupRests) = (await l, await p, await g);
+        accounts = [.. (await a).OrderByDescending(x => x.IsActive).ThenBy(x => x.RealName is not null).ThenBy(x => x.Name, StringComparer.Ordinal)];
+    }
+
+    private bool Shared(MemberAccount a) => accounts!.Any(o => o.Id != a.Id && o.RealName == a.RealName);
+}

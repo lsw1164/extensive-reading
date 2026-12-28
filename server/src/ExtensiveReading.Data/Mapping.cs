@@ -12,6 +12,14 @@ internal static class Mapping
         return new Member(d.Id, string.IsNullOrEmpty(name) ? $"user_{d.Id}" : name, Time(d, "joined_at"));
     }
 
+    public static MemberAccount ToAccount(DocumentSnapshot user, DocumentSnapshot? profile)
+    {
+        var known = profile is { Exists: true } ? profile : null;
+        return new MemberAccount(ToMember(user), Text(user, "username"), user.TryGetValue<bool>("is_active", out var active) && active,
+            known is null ? null : Text(known, "real_name"),
+            known is not null && known.TryGetValue<List<string>>("payer_names", out var names) ? names : []);
+    }
+
     public static Dictionary<string, object?> From(LedgerEntry e) => new()
     {
         ["user_id"] = e.UserId, ["kind"] = e.Kind.ToString(), ["amount"] = e.Amount, ["at"] = e.At, ["by"] = e.By,

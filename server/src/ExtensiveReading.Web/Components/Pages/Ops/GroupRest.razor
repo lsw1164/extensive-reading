@@ -1,0 +1,76 @@
+@page "/ops/rest"
+@attribute [Authorize(Policy = "operator")]
+@inject ClubStore Store
+@inject TimeProvider Clock
+
+<PageTitle>휴독</PageTitle>
+<OpsTabs Current="rest" />
+<main class="wrap end">
+    @if (weeks is not null)
+    {
+        <FlashMessage Done="@Done" Problem="@Problem" />
+        <h2>전체 휴독 주간</h2>
+        <p class="small mute">모두 쉬는 주예요. 벌금이 없고 휴독권도 쓰지 않아요.</p>
+        <ul>
+            @foreach (var w in weeks)
+            {
+                <li>
+                    <div>@Range(w)</div>
+                    @if (w >= current)
+                    {
+                        <details>
+                            <summary>취소</summary>
+                            <OpsForm Action="group-rest-remove" Button="전체 휴독 취소하기"><input type="hidden" name="week" value="@w" /></OpsForm>
+                        </details>
+                    }
+                </li>
+            }
+            @if (weeks.Count == 0) { <li class="mute">지정한 주가 없어요.</li> }
+        </ul>
+        <details>
+            <summary>전체 휴독 주간 추가</summary>
+            <OpsForm Action="group-rest" Button="추가하기">
+                <label for="week">주차</label>
+                <select id="week" name="week">
+                    @foreach (var w in Enumerable.Range(0, 13).Select(i => current.AddWeeks(i)).Where(w => !weeks.Contains(w)))
+                    {
+                        <option value="@w">@Range(w)@(w == current ? " (이번 주)" : "")</option>
+                    }
+                </select>
+            </OpsForm>
+        </details>
+
+        <h2>쉬고 있거나 쉴 예정인 멤버</h2>
+        <ul>
+            @foreach (var (name, id, pass) in resting)
+            {
+                <li><a class="line" href="/ops/member/@Uri.EscapeDataString(id)"><b>@name</b><span class="small mute">@RestText.Period(pass) (@(pass.Weeks)주권)</span></a></li>
+            }
+            @if (resting.Count == 0) { <li class="mute">없어요.</li> }
+        </ul>
+        <p class="small mute">휴독권 지급과 회수는 멤버 화면에서 해요.</p>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    [SupplyParameterFromQuery] private string? Problem { get; set; }
+
+    private CertWeek current;
+    private List<CertWeek>? weeks;
+    private List<(string, string, RestPass)> resting = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Clock.GetUtcNow();
+        current = CertWeek.At(now);
+        var (g, p, m) = (Store.ListGroupRestWeeksAsync(), Store.ListAllPassesAsync(), Store.ListActiveMembersAsync());
+        await Task.WhenAll(g, p, m);
+        var names = (await m).ToDictionary(x => x.UserId, x => x.Name);
+        resting = [.. (await p).Where(x => x.StatusAt(now) is RestPassStatus.InUse or RestPassStatus.Scheduled)
+            .Where(x => names.ContainsKey(x.UserId)).OrderBy(x => x.StartWeek!.Value.Monday).Select(x => (names[x.UserId], x.UserId, x))];
+        weeks = [.. (await g).OrderBy(w => w.Monday)];
+    }
+
+    private static string Range(CertWeek w) => $"{w.Monday:M/d} ~ {w.AddWeeks(1).Monday:M/d} 새벽 2시";
+}

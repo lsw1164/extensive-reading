@@ -3,6 +3,14 @@ namespace ExtensiveReading.Core;
 /// <param name="JoinedAt">Null when unknown; the member then gets no first-week exemption.</param>
 public sealed record Member(string UserId, string Name, DateTimeOffset? JoinedAt = null);
 
+/// <summary>What operators see about someone. The real name is what the bank shows and must never reach other members.</summary>
+/// <param name="PayerNames">Other names their money may come under, such as a family member's.</param>
+public sealed record MemberAccount(Member Member, string? Username, bool IsActive, string? RealName, IReadOnlyList<string> PayerNames)
+{
+    public string Id => Member.UserId;
+    public string Name => Member.Name;
+}
+
 public enum WeekOutcome { TargetMet, Fined, Resting, GroupRest, FirstWeek }
 
 public sealed record WeekResult(string UserId, string Name, int Count, WeekOutcome Outcome, long Fine);

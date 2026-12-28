@@ -4,6 +4,9 @@ namespace ExtensiveReading.Web;
 
 public static class RestText
 {
+    /// <summary>For example "1/4 ~ 2/1 새벽 2시".</summary>
+    public static string Period(RestPass pass) => $"{pass.StartWeek!.Value.Monday:M/d} ~ {pass.EndWeek!.Value.Monday:M/d} 새벽 2시";
+
     /// <summary>For example "휴독 중 (~2/1 새벽 2시)", or null when the member is not resting that week.</summary>
     public static string? For(string userId, CertWeek week, IReadOnlyList<RestPass> passes, IReadOnlySet<CertWeek> groupRests)
     {

@@ -1,0 +1,16 @@
+<form method="post" action="/actions/ops/@Action">
+    <AntiforgeryToken />
+    @if (User is not null)
+    {
+        <input type="hidden" name="user" value="@User" />
+    }
+    @ChildContent
+    <div class="act"><button class="main">@Button</button></div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string Button { get; set; } = "";
+    [Parameter] public string? User { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

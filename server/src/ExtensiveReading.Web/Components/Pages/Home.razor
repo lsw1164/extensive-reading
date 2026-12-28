@@ -9,6 +9,7 @@
 {
     return; // Blazor renders once before the data arrives.
 }
+<OpsTabs Current="me" />
 <header class="top">
     <div class="wrap">
         <div class="row">
@@ -32,7 +33,7 @@
                     <text> · 미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</text>
                 }
             </p>
-            @if (ledger.Unpaid > 0)
+            @if (isMe && ledger.Unpaid > 0)
             {
                 <a class="btn pay" href="/paid">벌금 납부 알리기</a>
             }
@@ -181,7 +182,7 @@
         var passes = isMe ? Store.ListPassesWithAnnualAsync(target.UserId, now) : Store.ListPassesAsync(target.UserId);
         var groupRests = Store.ListGroupRestWeeksAsync();
         var settlements = Store.FindSettlementsAsync(weeks);
-        var ownLedger = isMe ? Store.GetLedgerAsync(target.UserId) : null;
+        var ownLedger = isMe || Viewer.IsOperator ? Store.GetLedgerAsync(target.UserId) : null;
         await Task.WhenAll(events, counts, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
 
         person = target;
@@ -206,7 +207,7 @@
     private string? DoneText => Done switch
     {
         "paid" => "납부했다고 알렸어요. 통장에서 확인되면 납부 완료로 바뀌어요.",
-        "rest" => "휴독을 신청했어요.",
+        "rest" => "휴독을 신청했어요. 그룹에도 알렸어요.",
         "rest-cancelled" => "휴독 신청을 취소했어요.",
         _ => null
     };

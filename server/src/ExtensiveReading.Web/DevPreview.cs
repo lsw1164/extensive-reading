@@ -38,7 +38,7 @@ public static class DevPreview
         for (var u = 0; u < Names.Length; u++)
         {
             var id = $"{u + 1}";
-            batch.Set(db.Collection("users").Document(id), new { user_id = id, display_name = Names[u], chat_id = chatId, is_active = true });
+            batch.Set(db.Collection("users").Document(id), new { user_id = id, display_name = Names[u], chat_id = chatId, is_active = true, username = $"sample{id}" });
             for (var back = 0; back <= 6; back++)
             {
                 foreach (var d in days[u].Skip((u + back) % 3 == 0 ? 1 : 0))
@@ -56,6 +56,8 @@ public static class DevPreview
         var rest = await store.GrantPassAsync("5", 8, "장기 출장", "dev", now);
         var before = week.AddWeeks(-5).Start;
         await store.ChangePassAsync("5", rest.Id, (p, all) => p.Use(week.AddWeeks(-4), all, before));
+        await store.SetNamesAsync("2", "김하늘", ["김바다"], "dev", now);
+        await store.SetOpeningBalanceAsync("3", 4000, "dev", now);
         for (var back = 4; back >= 1; back--) await store.SettleAsync(week.AddWeeks(-back), now);
     }
 }

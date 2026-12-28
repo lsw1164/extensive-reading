@@ -1,0 +1,51 @@
+@page "/ops"
+@attribute [Authorize(Policy = "operator")]
+@inject ClubStore Store
+
+<PageTitle>납부</PageTitle>
+<OpsTabs Current="pay" />
+<main class="wrap end">
+    @if (rows is not null)
+    {
+        <h2>받을 벌금 @SettlementMessage.Won(rows.Sum(r => r.Ledger.Outstanding))</h2>
+        <ul>
+            @foreach (var (m, l) in rows)
+            {
+                <li>
+                    <a class="line" href="/ops/member/@Uri.EscapeDataString(m.Id)">
+                        <b>@m.Name@(m.IsActive ? "" : " (나감)")</b>
+                        <span class="small mute">@(m.RealName ?? "실명 없음")</span>
+                    </a>
+                    <div>
+                        @if (l.AwaitingConfirmation > 0)
+                        {
+                            <div>확인 대기 @SettlementMessage.Won(l.AwaitingConfirmation)</div>
+                        }
+                        @if (l.Unpaid > 0)
+                        {
+                            <div class="bad">미납 @SettlementMessage.Won(l.Unpaid)</div>
+                        }
+                    </div>
+                </li>
+            }
+            @if (rows.Count == 0)
+            {
+                <li>모두 처리됐어요.</li>
+            }
+        </ul>
+        <p class="small mute">이름을 누르면 납부 확인과 면책을 할 수 있어요. 납부했다고 알린 사람이 먼저 나와요.</p>
+    }
+</main>
+
+@code {
+    private List<(MemberAccount Member, MemberLedger Ledger)>? rows;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (accounts, ledgers) = (Store.ListAccountsAsync(), Store.ListLedgersAsync());
+        await Task.WhenAll(accounts, ledgers);
+        var byUser = await ledgers;
+        rows = [.. (await accounts).Where(a => byUser.TryGetValue(a.Id, out var l) && l.Outstanding > 0).Select(a => (a, byUser[a.Id]))
+            .OrderByDescending(r => r.Item2.AwaitingConfirmation > 0).ThenByDescending(r => r.Item2.Outstanding)];
+    }
+}

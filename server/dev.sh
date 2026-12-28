@@ -18,7 +18,7 @@ stop() {
   kill "$gcloud_pid" 2>/dev/null || true
 }
 trap stop EXIT
-export TELEGRAM_GROUP_CHAT_ID=-100777 TELEGRAM_BOT_TOKEN=local
+export OPERATOR_IDS=1 TELEGRAM_GROUP_CHAT_ID=-100777 TELEGRAM_BOT_TOKEN=local
 if [ "${1:-}" = "--telegram" ]; then
   set -a
   . ./.env.local

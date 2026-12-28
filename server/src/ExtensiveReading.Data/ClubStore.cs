@@ -6,7 +6,7 @@ namespace ExtensiveReading.Data;
 
 /// <summary>
 /// Reads the collections the Telegram webhook fills (users, cert_events) and owns the new ones
-/// (settlements, ledger_entries, payment_claims, rest_passes, group_rest_weeks).
+/// (settlements, ledger_entries, payment_claims, rest_passes, rest_pass_events, group_rest_weeks, member_profiles, operators).
 /// </summary>
 public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 {
@@ -14,6 +14,9 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     private CollectionReference Entries => db.Collection("ledger_entries");
     private CollectionReference Claims => db.Collection("payment_claims");
     private CollectionReference Passes => db.Collection("rest_passes");
+    private CollectionReference PassEvents => db.Collection("rest_pass_events");
+    private CollectionReference Profiles => db.Collection("member_profiles");
+    private CollectionReference Operators => db.Collection("operators");
     private CollectionReference GroupRests => db.Collection("group_rest_weeks");
 
     // Members and certifications
@@ -35,6 +38,41 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
             && doc.TryGetValue<string>("chat_id", out var chat) && ChatId.Variants(chatId).Contains(chat)
                 ? Mapping.ToMember(doc) : null;
     }
+
+    /// <summary>Everyone ever registered in the group, including those who left. For operators only: it holds real names.</summary>
+    public async Task<IReadOnlyList<MemberAccount>> ListAccountsAsync(CancellationToken ct = default)
+    {
+        var users = db.Collection("users").WhereIn("chat_id", ChatId.Variants(chatId)).GetSnapshotAsync(ct);
+        var profiles = Profiles.GetSnapshotAsync(ct);
+        await Task.WhenAll(users, profiles);
+        var byId = (await profiles).Documents.ToDictionary(d => d.Id);
+        return [.. (await users).Documents.Select(d => Mapping.ToAccount(d, byId.GetValueOrDefault(d.Id)))];
+    }
+
+    public async Task<MemberAccount?> FindAccountAsync(string userId, CancellationToken ct = default)
+    {
+        var user = db.Collection("users").Document(userId).GetSnapshotAsync(ct);
+        var profile = Profiles.Document(userId).GetSnapshotAsync(ct);
+        await Task.WhenAll(user, profile);
+        return (await user).Exists && (await user).TryGetValue<string>("chat_id", out var chat) && ChatId.Variants(chatId).Contains(chat)
+            ? Mapping.ToAccount(await user, await profile) : null;
+    }
+
+    /// <summary>Kept apart from "users", which the Telegram webhook rewrites.</summary>
+    public Task SetNamesAsync(string userId, string? realName, IReadOnlyList<string> payerNames, string by, DateTimeOffset now, CancellationToken ct = default) =>
+        Profiles.Document(userId).SetAsync(
+            new Dictionary<string, object?> { ["real_name"] = realName, ["payer_names"] = payerNames, ["by"] = by, ["at"] = now }, cancellationToken: ct);
+
+    // Operators
+
+    public async Task<bool> IsOperatorAsync(string userId, CancellationToken ct = default) =>
+        (await Operators.Document(userId).GetSnapshotAsync(ct)).Exists;
+
+    public Task AddOperatorAsync(string userId, string by, DateTimeOffset now, CancellationToken ct = default) =>
+        Operators.Document(userId).SetAsync(new Dictionary<string, object> { ["by"] = by, ["at"] = now }, cancellationToken: ct);
+
+    public Task RemoveOperatorAsync(string userId, CancellationToken ct = default) =>
+        Operators.Document(userId).DeleteAsync(cancellationToken: ct);
 
     public async Task<IReadOnlyDictionary<string, int>> CountCertificationsAsync(CertWeek week, CancellationToken ct = default) =>
         Certifications.CountByUser(await ListCertificationsAsync(week, week, ct), week);
@@ -108,8 +146,60 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         return BuildLedger(userId, await entries, await claim);
     }
 
+    /// <summary>Every member's ledger that has any entry.</summary>
+    public async Task<IReadOnlyDictionary<string, MemberLedger>> ListLedgersAsync(CancellationToken ct = default)
+    {
+        var entries = Entries.GetSnapshotAsync(ct);
+        var claims = Claims.GetSnapshotAsync(ct);
+        await Task.WhenAll(entries, claims);
+        var claimed = (await claims).Documents.ToDictionary(d => d.Id, d => d.GetValue<List<string>>("charge_ids"));
+        return (await entries).Documents.Select(Mapping.ToEntry).GroupBy(e => e.UserId)
+            .ToDictionary(g => g.Key, g => MemberLedger.Build(g.Key, g, claimed.GetValueOrDefault(g.Key)));
+    }
+
+    /// <summary>The raw records, newest first, voided ones included.</summary>
+    public async Task<IReadOnlyList<LedgerEntry>> ListEntriesAsync(string userId, CancellationToken ct = default) =>
+        [.. (await EntriesOf(userId).GetSnapshotAsync(ct)).Documents.Select(Mapping.ToEntry).OrderByDescending(e => e.At)];
+
+    /// <summary>One per member. A mistaken one can be voided and entered again.</summary>
     public Task SetOpeningBalanceAsync(string userId, long amount, string by, DateTimeOffset now, CancellationToken ct = default) =>
-        CreateAsync(LedgerEntry.Opening(userId, amount, by, now), "시작 미납액이 이미 등록되어 있습니다.", ct);
+        db.RunTransactionAsync(async tx =>
+        {
+            var earlier = (await tx.GetSnapshotAsync(EntriesOf(userId))).Documents.Select(Mapping.ToEntry)
+                .Where(e => e.Kind == EntryKind.OpeningBalance).ToList();
+            if (earlier.Any(e => e.VoidedAt is null)) throw new RuleViolationException("시작 미납액이 이미 등록되어 있습니다.");
+            var entry = LedgerEntry.Opening(userId, amount, by, now);
+            var id = earlier.Count == 0 ? entry.Id : $"{entry.Id}_{earlier.Count + 1}";
+            tx.Create(Entries.Document(id), Mapping.From(entry));
+        }, cancellationToken: ct);
+
+    /// <summary>
+    /// An operator saw the money arrive. The member's report is then settled, so whatever this payment does not cover is unpaid again.
+    /// Returns false when the same payment id was already recorded.
+    /// </summary>
+    public Task<bool> ConfirmPaymentAsync(string paymentId, string userId, long amount, string by, DateTimeOffset now, CancellationToken ct = default) =>
+        db.RunTransactionAsync(async tx =>
+        {
+            var doc = Entries.Document(paymentId);
+            if ((await tx.GetSnapshotAsync(doc)).Exists) return false;
+            tx.Create(doc, Mapping.From(LedgerEntry.Payment(paymentId, userId, amount, by, now)));
+            ClearClaim(tx, userId, by, now);
+            return true;
+        }, cancellationToken: ct);
+
+    /// <summary>The member said they paid but no money came: the fines are unpaid again.</summary>
+    public Task RejectClaimAsync(string userId, string by, DateTimeOffset now, CancellationToken ct = default) =>
+        db.RunTransactionAsync(tx =>
+        {
+            ClearClaim(tx, userId, by, now);
+            return Task.CompletedTask;
+        }, cancellationToken: ct);
+
+    private void ClearClaim(Transaction tx, string userId, string by, DateTimeOffset now) =>
+        tx.Set(Claims.Document(userId), new Dictionary<string, object>
+        {
+            ["user_id"] = userId, ["charge_ids"] = new List<string>(), ["cleared_by"] = by, ["cleared_at"] = now
+        });
 
     /// <param name="paymentId">A stable id, such as the bank transaction's, so one payment is never recorded twice.</param>
     public Task AddPaymentAsync(string paymentId, string userId, long amount, string by, DateTimeOffset now, string? note = null, CancellationToken ct = default) =>
@@ -191,14 +281,18 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         return await ListPassesAsync(userId, ct);
     }
 
-    /// <summary>Applies one change to a member's pass, seeing all of their passes in the same transaction.</summary>
-    public Task<RestPass> ChangePassAsync(string userId, string passId, Func<RestPass, IReadOnlyList<RestPass>, RestPass> change, CancellationToken ct = default) =>
+    /// <summary>Applies one change to a member's pass, seeing all of their passes in the same transaction, and records who did it.</summary>
+    /// <param name="by">Null when the member did it themselves.</param>
+    public Task<RestPass> ChangePassAsync(string userId, string passId, Func<RestPass, IReadOnlyList<RestPass>, RestPass> change, CancellationToken ct = default, string? by = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var all = (await tx.GetSnapshotAsync(PassesOf(userId))).Documents.Select(Mapping.ToPass).ToList();
             var pass = all.FirstOrDefault(p => p.Id == passId) ?? throw new RuleViolationException("휴독권을 찾을 수 없습니다.");
             var changed = change(pass, all);
             tx.Set(Passes.Document(passId), Mapping.From(changed));
+            var record = Mapping.From(changed);
+            (record["pass_id"], record["changed_by"], record["changed_at"]) = (passId, by ?? userId, FieldValue.ServerTimestamp);
+            tx.Create(PassEvents.Document(), record);
             return changed;
         }, cancellationToken: ct);
 
@@ -213,6 +307,12 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         }
 
         await GroupRests.Document(week.ToString()).SetAsync(new Dictionary<string, object> { ["by"] = by, ["at"] = now }, cancellationToken: ct);
+    }
+
+    public async Task RemoveGroupRestWeekAsync(CertWeek week, CancellationToken ct = default)
+    {
+        if (await FindSettlementAsync(week, ct) is not null) throw new RuleViolationException("이미 정산한 주차는 바꿀 수 없습니다.");
+        await GroupRests.Document(week.ToString()).DeleteAsync(cancellationToken: ct);
     }
 
     private Query EntriesOf(string userId) => Entries.WhereEqualTo("user_id", userId);

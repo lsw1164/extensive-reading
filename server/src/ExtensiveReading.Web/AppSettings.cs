@@ -4,6 +4,9 @@ namespace ExtensiveReading.Web;
 public sealed record AppSettings(
     string ProjectId, string GroupChatId, string BotToken, string WebhookSecret, string JobToken, string? DashboardUrl)
 {
+    /// <summary>Operators who cannot be removed on screen. The first one has to come from here.</summary>
+    public IReadOnlySet<string> OperatorIds { get; init; } = new HashSet<string>();
+
     public static AppSettings From(IConfiguration config)
     {
         string Required(string name) =>
@@ -15,6 +18,9 @@ public sealed record AppSettings(
             Required("TELEGRAM_BOT_TOKEN"),
             Required("TELEGRAM_WEBHOOK_SECRET_TOKEN"),
             Required("JOB_TOKEN"),
-            config["DASHBOARD_URL"] is { Length: > 0 } url ? url : null);
+            config["DASHBOARD_URL"] is { Length: > 0 } url ? url : null)
+        {
+            OperatorIds = (config["OPERATOR_IDS"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet()
+        };
     }
 }

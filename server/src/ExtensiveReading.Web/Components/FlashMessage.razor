@@ -1,0 +1,15 @@
+@inject Flash Flash
+
+@if (Flash.Read(Done) is { } done)
+{
+    <p class="done" role="status">@done</p>
+}
+@if (Flash.Read(Problem) is { } problem)
+{
+    <p class="done bad" role="alert">@problem</p>
+}
+
+@code {
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public string? Problem { get; set; }
+}

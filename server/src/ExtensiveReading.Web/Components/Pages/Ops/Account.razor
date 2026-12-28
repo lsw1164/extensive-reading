@@ -1,0 +1,239 @@
+@page "/ops/member/{UserId}"
+@attribute [Authorize(Policy = "operator")]
+@inject ClubStore Store
+@inject AppSettings Settings
+@inject TimeProvider Clock
+
+<PageTitle>멤버 관리</PageTitle>
+<OpsTabs Current="members" />
+<main class="wrap end">
+    @if (loaded && account is null)
+    {
+        <h1 class="ask">멤버를 찾을 수 없어요</h1>
+        <a class="btn" href="/ops/members">목록으로</a>
+    }
+    else if (loaded && account is not null)
+    {
+        <FlashMessage Done="@Done" Problem="@Problem" />
+        <h1 class="ask">@account.Name@(account.IsActive ? "" : " (나감)")</h1>
+        <p>
+            <span class="@(ledger.Unpaid > 0 ? "bad" : "mute")">@(ledger.Outstanding == 0 ? "밀린 벌금 없음" : $"미납 {SettlementMessage.Won(ledger.Unpaid)}")</span>
+            @if (ledger.AwaitingConfirmation > 0) { <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text> }
+            @if (ledger.Credit > 0) { <text> · 미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</text> }
+        </p>
+        @if (account.IsActive)
+        {
+            <a class="btn" href="/?who=@Uri.EscapeDataString(UserId)">캘린더 보기</a>
+        }
+
+        <h2>벌금</h2>
+        @if (open.Count > 0)
+        {
+            <ul>
+                @foreach (var c in open)
+                {
+                    <li><div>@Home.ChargeName(c)</div><span class="@(c.Status == ChargeStatus.Unpaid ? "bad" : "mute")">@SettlementMessage.Won(c.Remaining) @MonthCalendar.Label(c.Status)</span></li>
+                }
+            </ul>
+        }
+        <details open="@(ledger.AwaitingConfirmation > 0)">
+            <summary>납부 확인</summary>
+            <OpsForm Action="pay" Button="납부 확인하기" User="@UserId">
+                <input type="hidden" name="payment" value="@Guid.NewGuid()" />
+                <label for="pay">통장에 들어온 금액</label>
+                <input id="pay" name="amount" inputmode="numeric" required value="@(Suggested > 0 ? Suggested : "")" />
+                <p class="small mute">오래된 벌금부터 채워요. 확인하면 그룹에 이름과 금액이 올라가요.</p>
+            </OpsForm>
+        </details>
+        @if (ledger.AwaitingConfirmation > 0)
+        {
+            <details>
+                <summary>입금이 없어요</summary>
+                <OpsForm Action="reject" Button="미납으로 되돌리기" User="@UserId">
+                    <p class="small mute">납부 알림을 지우고 미납으로 되돌려요. 다음 정산 메시지에 다시 밀린 벌금으로 나와요.</p>
+                </OpsForm>
+            </details>
+        }
+        @if (open.Count > 0)
+        {
+            <details>
+                <summary>면책</summary>
+                <OpsForm Action="waive" Button="면책하기" User="@UserId">
+                    <label for="charge">면책할 벌금</label>
+                    <select id="charge" name="charge">
+                        @foreach (var c in open)
+                        {
+                            <option value="@c.Id">@Home.ChargeName(c) · @SettlementMessage.Won(c.Remaining)</option>
+                        }
+                    </select>
+                    <label for="part">금액 (비워 두면 전부)</label>
+                    <input id="part" name="amount" inputmode="numeric" />
+                    <label for="why">사유</label>
+                    <input id="why" name="reason" required placeholder="예: 병원 입원" />
+                </OpsForm>
+            </details>
+        }
+        @if (entries.All(e => e.Kind != EntryKind.OpeningBalance || e.VoidedAt is not null))
+        {
+            <details>
+                <summary>시작 미납액 입력</summary>
+                <OpsForm Action="opening" Button="등록하기" User="@UserId">
+                    <label for="opening">이 앱을 쓰기 전에 밀린 금액</label>
+                    <input id="opening" name="amount" inputmode="numeric" required />
+                </OpsForm>
+            </details>
+        }
+
+        <h2>이름</h2>
+        <p>@(account.RealName is null ? "실명이 아직 없어요." : $"실명 {account.RealName}")@(account.PayerNames.Count > 0 ? $" · 다른 입금자명 {string.Join(", ", account.PayerNames)}" : "")</p>
+        <details>
+            <summary>실명과 입금자명 고치기</summary>
+            <OpsForm Action="names" Button="저장하기" User="@UserId">
+                <label for="real">통장에 찍히는 실명</label>
+                <input id="real" name="real" value="@account.RealName" autocomplete="off" />
+                <label for="payers">다른 입금자명 (여러 개면 쉼표로 구분)</label>
+                <input id="payers" name="payers" value="@string.Join(", ", account.PayerNames)" autocomplete="off" placeholder="예: 가족 이름" />
+                <p class="small mute">운영자에게만 보여요.</p>
+            </OpsForm>
+        </details>
+
+        <h2>휴독권</h2>
+        <ul>
+            @foreach (var p in passes)
+            {
+                var status = p.StatusAt(now);
+                <li>
+                    <div><b>@(p.Weeks)주 휴독권</b><span class="small mute">@p.Reason · @StatusName(status)@(p.StartWeek is null ? "" : " · " + RestText.Period(p))</span></div>
+                    @if (status == RestPassStatus.Unused)
+                    {
+                        <details>
+                            <summary>기간 바꾸기</summary>
+                            <OpsForm Action="pass-weeks" Button="바꾸기" User="@UserId">
+                                <input type="hidden" name="pass" value="@p.Id" />
+                                <label for="w-@p.Id">쉬는 기간 (주)</label>
+                                <input id="w-@p.Id" name="weeks" type="number" min="1" max="52" value="@p.Weeks" />
+                            </OpsForm>
+                        </details>
+                        <details>
+                            <summary>회수</summary>
+                            <OpsForm Action="pass-revoke" Button="회수하기" User="@UserId"><input type="hidden" name="pass" value="@p.Id" /></OpsForm>
+                        </details>
+                    }
+                    @if (status == RestPassStatus.Scheduled)
+                    {
+                        <details>
+                            <summary>신청 취소</summary>
+                            <OpsForm Action="pass-cancel" Button="취소하기" User="@UserId"><input type="hidden" name="pass" value="@p.Id" /></OpsForm>
+                        </details>
+                    }
+                    @if (status == RestPassStatus.InUse)
+                    {
+                        <details>
+                            <summary>휴독 끝내기</summary>
+                            <OpsForm Action="pass-end" Button="이번 주까지만 쉬기" User="@UserId"><input type="hidden" name="pass" value="@p.Id" /></OpsForm>
+                        </details>
+                    }
+                </li>
+            }
+        </ul>
+        <details>
+            <summary>휴독권 지급</summary>
+            <OpsForm Action="grant" Button="지급하기" User="@UserId">
+                <label for="weeks">쉬는 기간 (주)</label>
+                <input id="weeks" name="weeks" type="number" min="1" max="52" value="4" />
+                <label for="reason">사유</label>
+                <input id="reason" name="reason" required placeholder="예: 장기 출장" />
+            </OpsForm>
+        </details>
+
+        <h2>운영자</h2>
+        @if (Settings.OperatorIds.Contains(UserId))
+        {
+            <p class="mute">설정으로 지정한 운영자예요. 화면에서는 해제할 수 없어요.</p>
+        }
+        else if (isOperator)
+        {
+            <details><summary>운영자 해제</summary><OpsForm Action="operator-remove" Button="해제하기" User="@UserId" /></details>
+        }
+        else if (account.IsActive)
+        {
+            <details>
+                <summary>운영자로 지정</summary>
+                <OpsForm Action="operator-add" Button="지정하기" User="@UserId"><p class="small mute">모든 멤버의 실명, 벌금, 휴독권을 보고 바꿀 수 있게 돼요.</p></OpsForm>
+            </details>
+        }
+
+        <h2>기록</h2>
+        <ul>
+            @foreach (var e in entries)
+            {
+                <li>
+                    <div>
+                        <b>@KindName(e.Kind) @SettlementMessage.Won(e.Amount)@(e.VoidedAt is null ? "" : " (취소됨)")</b>
+                        <span class="small mute">@CertCalendar.DayOf(e.At).ToString("yyyy-MM-dd")@(e.Week is { } w ? $" · {w.Monday:M/d} 주" : "")@(e.Note is null ? "" : " · " + e.Note) · @Who(e.By)@(e.VoidedBy is null ? "" : $" · 취소 {Who(e.VoidedBy)}")</span>
+                    </div>
+                    @if (e.VoidedAt is null && e.Kind != EntryKind.Fine)
+                    {
+                        <details>
+                            <summary>기록 취소</summary>
+                            <OpsForm Action="void" Button="취소하기" User="@UserId"><input type="hidden" name="entry" value="@e.Id" /></OpsForm>
+                        </details>
+                    }
+                </li>
+            }
+            @if (entries.Count == 0) { <li class="mute">아직 기록이 없어요.</li> }
+        </ul>
+    }
+</main>
+
+@code {
+    [Parameter] public string UserId { get; set; } = "";
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    [SupplyParameterFromQuery] private string? Problem { get; set; }
+
+    private bool loaded, isOperator;
+    private DateTimeOffset now;
+    private MemberAccount? account;
+    private MemberLedger ledger = MemberLedger.Build("", []);
+    private List<Charge> open = [];
+    private IReadOnlyList<LedgerEntry> entries = [];
+    private IReadOnlyList<RestPass> passes = [];
+    private Dictionary<string, string> names = [];
+
+    /// <summary>What the member reported, or everything owed when they reported nothing.</summary>
+    private long Suggested => ledger.AwaitingConfirmation > 0 ? ledger.AwaitingConfirmation : ledger.Outstanding;
+
+    protected override async Task OnInitializedAsync()
+    {
+        now = Clock.GetUtcNow();
+        var accounts = await Store.ListAccountsAsync();
+        account = accounts.FirstOrDefault(a => a.Id == UserId);
+        if (account is not null)
+        {
+            names = accounts.ToDictionary(a => a.Id, a => a.Name);
+            var l = Store.GetLedgerAsync(UserId);
+            var e = Store.ListEntriesAsync(UserId);
+            var p = account.IsActive ? Store.ListPassesWithAnnualAsync(UserId, now) : Store.ListPassesAsync(UserId);
+            var o = Store.IsOperatorAsync(UserId);
+            await Task.WhenAll(l, e, p, o);
+            (ledger, entries, isOperator) = (await l, await e, await o);
+            open = [.. ledger.Charges.Where(c => c.Remaining > 0)];
+            passes = [.. (await p).OrderBy(x => x.StatusAt(now)).ThenBy(x => x.GrantedAt)];
+        }
+
+        loaded = true;
+    }
+
+    private string Who(string id) => id == "system" ? "자동" : names.GetValueOrDefault(id, id);
+
+    private static string KindName(EntryKind kind) => kind switch
+    {
+        EntryKind.Fine => "벌금", EntryKind.Payment => "납부", EntryKind.Waiver => "면책", _ => "시작 미납액"
+    };
+
+    private static string StatusName(RestPassStatus status) => status switch
+    {
+        RestPassStatus.Unused => "미사용", RestPassStatus.Scheduled => "사용 예정", RestPassStatus.InUse => "사용 중",
+        RestPassStatus.Used => "사용 완료", RestPassStatus.Expired => "기한 지남", _ => "회수"
+    };
+}
