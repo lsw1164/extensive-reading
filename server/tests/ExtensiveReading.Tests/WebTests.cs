@@ -58,7 +58,7 @@ public sealed class WebTests : IDisposable
 
     private ClubStore Store => factory.Services.GetRequiredService<ClubStore>();
 
-    private Task AddUser(string id) => factory.Services.GetRequiredService<FirestoreDb>().Collection("users").Document(id)
+    private Task AddUser(string id) => factory.Services.GetRequiredService<FirestoreDb>().Collection(DbPaths.Users).Document(id)
         .SetAsync(new { user_id = id, display_name = "멤버" + id, chat_id = "-100777", is_active = true });
 
     private Task<HttpResponseMessage> Post(string path, string header, string value, object? body = null)
@@ -200,7 +200,7 @@ public sealed class WebTests : IDisposable
 
         var browser = await SignIn("1");
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/")).StatusCode);
-        await factory.Services.GetRequiredService<FirestoreDb>().Collection("users").Document("1").UpdateAsync("is_active", false);
+        await factory.Services.GetRequiredService<FirestoreDb>().Collection(DbPaths.Users).Document("1").UpdateAsync("is_active", false);
         Assert.Equal("/not-member", (await browser.GetAsync("/")).Headers.Location!.AbsolutePath);
     }
 
@@ -303,7 +303,7 @@ public sealed class WebTests : IDisposable
         await AddUser("1");
         await RunJob();
         var member = await SignIn("1");
-        foreach (var page in new[] { "/ops", "/ops/members", "/ops/member/1", "/ops/rest" })
+        foreach (var page in new[] { "/ops", "/ops/members", "/ops/member/1", "/ops/rest", "/ops/bank" })
         {
             Assert.Equal("/not-member", (await member.GetAsync(page)).Headers.Location!.AbsolutePath);
         }
@@ -436,5 +436,165 @@ public sealed class WebTests : IDisposable
         await Submit(browser, "/rest/annual_2027_1", "/actions/rest", ("passId", "annual_2027_1"), ("start", "2027-01-25"));
         await Submit(browser, "/", "/actions/rest/cancel", ("passId", "annual_2027_1"));
         Assert.Equal(["📚 멤버1 님이 휴독을 신청했어요.\n1/25 ~ 2/22 새벽 2시 (4주)", "📚 멤버1 님이 휴독 신청을 취소했어요."], Notices);
+    }
+
+    // Bank statements
+
+    private static string Deposit(string at, string amount, string balance, string payer) => $"{at},입금,\"{amount}\",\"{balance}\",일반입금,{payer}";
+
+    private static async Task<string> Bank(HttpClient browser, string action, params (string, string)[] fields)
+    {
+        var reply = await Submit(browser, "/ops/bank", "/actions/ops/" + action, fields);
+        return await Html(browser, reply.Headers.Location!.ToString());
+    }
+
+    private static async Task<string> Upload(HttpClient browser, string csv)
+    {
+        var html = await browser.GetStringAsync("/ops/bank");
+        var token = System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        var reply = await browser.PostAsync("/actions/ops/bank-upload", new MultipartFormDataContent
+        {
+            { new StringContent(token), "__RequestVerificationToken" }, { new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(csv)), "file", "k.csv" }
+        });
+        Assert.Equal("/ops/bank", reply.Headers.Location!.OriginalString.Split('?')[0]);
+        return await Html(browser, reply.Headers.Location!.ToString());
+    }
+
+    private BankStore Deposits => factory.Services.GetRequiredService<BankStore>();
+
+    /// <summary>Members 1 to 3 owe 6,000 won; 1 and 2 have real names. Deposits count from 11 January.</summary>
+    private async Task<HttpClient> BankReady()
+    {
+        foreach (var id in new[] { "1", "2", "3" }) await AddUser(id);
+        await RunJob();
+        var op = await Operator();
+        await Do(op, "names", "1", ("real", "김하늘"), ("payers", ""));
+        await Do(op, "names", "2", ("real", "박나무"), ("payers", ""));
+        await Bank(op, "bank-start", ("start", "2027-01-11"));
+        telegram.Calls.Clear();
+        return op;
+    }
+
+    [EmulatorFact]
+    public async Task Statement_books_clear_payments_once_and_leaves_the_rest_to_the_operator()
+    {
+        var op = await BankReady();
+        var csv = BankTests.Csv("2027.01.01", "2027.01.18 06:00:00",
+            Deposit("2027.01.05 10:00:00", "6,000", "6,000", "김하늘"), Deposit("2027.01.12 10:00:00", "2,000", "8,000", "김하늘"),
+            Deposit("2027.01.13 10:00:00", "4,000", "12,000", "김하늘(2주)"), Deposit("2027.01.14 10:00:00", "2,000", "14,000", "박나무"),
+            Deposit("2027.01.14 11:00:00", "50,000", "64,000", "박나무"), Deposit("2027.01.15 10:00:00", "6,000", "70,000", "최바람"),
+            "2027.01.16 10:00:00,출금,\"-9,000\",\"61,000\",일반이체,입장료", "2027.01.17 10:00:00,입금,5,\"61,005\",예금이자,이자");
+
+        var page = await Upload(op, csv);
+        Assert.Contains("새 거래 8건을 저장했어요. 3건을 벌금 납부로 처리", page);
+        Assert.Contains("확인할 입금 2건", page);
+        Assert.Contains("등록된 이름이 없어요", page);
+        Assert.Contains("남은 벌금보다 많은", page);
+        Assert.Equal("✅ 벌금 납부가 확인됐어요.\n\n멤버1 님 6,000원\n멤버2 님 2,000원", Assert.Single(Notices));
+        Assert.Equal((0L, 4000L, 6000L), ((await Store.GetLedgerAsync("1")).Outstanding, (await Store.GetLedgerAsync("2")).Outstanding, (await Store.GetLedgerAsync("3")).Outstanding));
+
+        Assert.Contains("새 거래 0건", await Upload(op, csv));
+        Assert.Single(Notices);
+
+        // Naming the payer afterwards settles the waiting deposit.
+        Assert.Contains("기다리던 입금 1건", await Do(op, "names", "3", ("real", "다른이름"), ("payers", "최바람")));
+        Assert.Equal(0, (await Store.GetLedgerAsync("3")).Outstanding);
+        Assert.Equal("✅ 멤버3 님의 벌금 6,000원 납부가 확인됐어요.", Notices[^1]);
+        Assert.Contains("6,000원 납부 완료", await Html(op, "/?who=3"));
+    }
+
+    [EmulatorFact]
+    public async Task Payment_confirmed_by_hand_is_not_counted_again()
+    {
+        var op = await BankReady();
+        await Do(op, "pay", "1", ("payment", Guid.NewGuid().ToString()), ("amount", "2000"));
+        await Do(op, "pay", "2", ("payment", Guid.NewGuid().ToString()), ("amount", "3000"));
+        telegram.Calls.Clear();
+        var page = await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00",
+            Deposit("2027.01.12 10:00:00", "2,000", "2,000", "김하늘"), Deposit("2027.01.13 10:00:00", "2,000", "4,000", "김하늘"),
+            Deposit("2027.01.13 11:00:00", "2,000", "6,000", "박나무")));
+        Assert.Contains("금액이 달라요", page);
+        Assert.Equal(2000, (await Store.GetLedgerAsync("1")).Outstanding); // One linked, one new.
+        Assert.Equal(3000, (await Store.GetLedgerAsync("2")).Outstanding);
+        Assert.Equal("✅ 멤버1 님의 벌금 2,000원 납부가 확인됐어요.", Assert.Single(Notices));
+    }
+
+    [EmulatorFact]
+    public async Task Money_from_before_the_opening_balance_or_from_operators_waits()
+    {
+        var op = await BankReady();
+        await Do(op, "opening", "1", ("amount", "4000"));
+        await Do(op, "names", "9", ("real", "운영자"), ("payers", ""));
+        await RunJob("?week=2027-01-04");
+        var page = await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00",
+            Deposit("2027.01.12 10:00:00", "2,000", "2,000", "김하늘"), Deposit("2027.01.13 10:00:00", "2,000", "4,000", "운영자")));
+        Assert.Contains("시작 미납액을 등록하기 전", page);
+        Assert.Contains("운영자가 보낸 돈", page);
+        Assert.DoesNotContain(Notices, n => n.StartsWith('✅'));
+    }
+
+    [EmulatorFact]
+    public async Task Operator_assigns_dismisses_and_undoes_deposits()
+    {
+        var op = await BankReady();
+        await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00",
+            Deposit("2027.01.12 10:00:00", "6,000", "6,000", "누구지"), Deposit("2027.01.13 10:00:00", "9,000", "15,000", "회식비")));
+        var waiting = (await Deposits.ListAsync(BankStatus.Review)).ToDictionary(t => t.Payer, t => ("deposit", t.Id));
+
+        Assert.Contains("멤버3 님의 납부로", await Bank(op, "bank-assign", waiting["누구지"], ("payer", "3")));
+        Assert.Contains("이미 처리한", await Bank(op, "bank-assign", waiting["누구지"], ("payer", "2")));
+        Assert.Contains("사유를", await Bank(op, "bank-notfine", waiting["회식비"], ("reason", " ")));
+        Assert.Contains("벌금 아님: 정산", await Bank(op, "bank-notfine", waiting["회식비"], ("reason", "정산")));
+        Assert.Equal(0, (await Store.GetLedgerAsync("3")).Outstanding);
+
+        await Bank(op, "bank-undo", waiting["누구지"]);
+        Assert.Equal(6000, (await Store.GetLedgerAsync("3")).Outstanding);
+        // Undone deposits are never booked automatically again, but can be assigned again.
+        await Do(op, "names", "2", ("real", "박나무"), ("payers", "누구지"));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("2")).Outstanding);
+        await Bank(op, "bank-assign", waiting["누구지"], ("payer", "2"));
+        Assert.Equal(0, (await Store.GetLedgerAsync("2")).Outstanding);
+
+        // Cancelling the payment on the member's page returns the deposit too.
+        var entry = (await Store.ListEntriesAsync("2")).Single(e => e.Kind == EntryKind.Payment);
+        await Do(op, "void", "2", ("entry", entry.Id));
+        Assert.Equal("누구지", Assert.Single(await Deposits.ListAsync(BankStatus.Review)).Payer);
+    }
+
+    [EmulatorFact]
+    public async Task Statement_with_a_gap_or_from_another_account_is_refused()
+    {
+        var op = await BankReady();
+        Assert.Contains("빠지는 기간", await Upload(op, BankTests.Csv("2027.01.12", "2027.01.14 06:00:00")));
+        await Upload(op, BankTests.Csv("2027.01.11", "2027.01.14 06:00:00"));
+        Assert.Contains("빠지는 기간", await Upload(op, BankTests.Csv("2027.01.15", "2027.01.18 06:00:00")));
+        Assert.Contains("다른 계좌", await Upload(op, BankTests.Csv("2027.01.14", "2027.01.18 06:00:00").Replace("0000,,요청", "1111,,요청")));
+        Assert.Contains("CSV", await Upload(op, "PK not a statement"));
+        Assert.Contains("더 이른 날", await Bank(op, "bank-start", ("start", "2027-01-12")));
+        Assert.Equal(DateTimeOffset.Parse("2027-01-14T06:00+09:00"), (await Deposits.GetStateAsync())!.Through);
+    }
+
+    [EmulatorFact]
+    public async Task Moving_the_start_earlier_books_older_deposits_and_the_settlement_shows_the_bank_time()
+    {
+        var op = await BankReady();
+        await Upload(op, BankTests.Csv("2027.01.01", "2027.01.18 06:00:00", Deposit("2027.01.10 10:00:00", "6,000", "6,000", "김하늘")));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).Outstanding);
+        await Bank(op, "bank-start", ("start", "2027-01-10"));
+        Assert.Equal(0, (await Store.GetLedgerAsync("1")).Outstanding);
+        await RunJob("?week=2027-01-04");
+        Assert.Contains("통장 반영: 01-18 06:00까지", Notices[^1]);
+    }
+
+    [EmulatorFact]
+    public async Task Reported_payment_without_a_deposit_is_listed()
+    {
+        var op = await BankReady();
+        await Press(1);
+        await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 06:00:00"));
+        Assert.DoesNotContain("입금이 안 보이는 멤버", await Html(op, "/ops/bank")); // Reported after the statement.
+        await Upload(op, BankTests.Csv("2027.01.11", "2027.01.18 08:00:00"));
+        Assert.Contains("입금이 안 보이는 멤버", await Html(op, "/ops/bank"));
+        Assert.Equal(6000, (await Store.GetLedgerAsync("1")).AwaitingConfirmation);
     }
 }

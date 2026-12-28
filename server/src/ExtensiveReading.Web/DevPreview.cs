@@ -38,14 +38,14 @@ public static class DevPreview
         for (var u = 0; u < Names.Length; u++)
         {
             var id = $"{u + 1}";
-            batch.Set(db.Collection("users").Document(id), new { user_id = id, display_name = Names[u], chat_id = chatId, is_active = true, username = $"sample{id}" });
+            batch.Set(db.Collection(DbPaths.Users).Document(id), new { user_id = id, display_name = Names[u], chat_id = chatId, is_active = true, username = $"sample{id}" });
             for (var back = 0; back <= 6; back++)
             {
                 foreach (var d in days[u].Skip((u + back) % 3 == 0 ? 1 : 0))
                 {
                     var day = week.AddWeeks(-back).Monday.AddDays(d);
                     if (day > today) continue;
-                    batch.Set(db.Collection("cert_events").Document($"{id}-{day:yyyyMMdd}"), new { user_id = id, telegram_date = CertCalendar.StartOf(day).AddMinutes(1) });
+                    batch.Set(db.Collection(DbPaths.CertEvents).Document($"{id}-{day:yyyyMMdd}"), new { user_id = id, telegram_date = CertCalendar.StartOf(day).AddMinutes(1) });
                 }
             }
         }

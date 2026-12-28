@@ -31,10 +31,10 @@ public class ClubStoreTests
     private ClubStore Store => new(db, "-100777", new ClubRules());
 
     private Task AddUser(string id, string chat = "-100777", bool active = true) =>
-        db.Collection("users").Document(id).SetAsync(new { user_id = id, display_name = "n" + id, chat_id = chat, is_active = active });
+        db.Collection(DbPaths.Users).Document(id).SetAsync(new { user_id = id, display_name = "n" + id, chat_id = chat, is_active = active });
 
     private Task AddCert(string user, string kst) =>
-        db.Collection("cert_events").AddAsync(new { user_id = user, telegram_date = DateTimeOffset.Parse(kst + "+09:00") });
+        db.Collection(DbPaths.CertEvents).AddAsync(new { user_id = user, telegram_date = DateTimeOffset.Parse(kst + "+09:00") });
 
     [EmulatorFact]
     public async Task Settles_from_the_existing_collections_once()

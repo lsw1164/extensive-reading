@@ -12,7 +12,8 @@ public static class SettlementMessage
 
     /// <summary>Usually one message; a very large group gets several, split between members.</summary>
     public static IReadOnlyList<string> Build(
-        Settlement settlement, IReadOnlyDictionary<string, MemberLedger> ledgers, IReadOnlyList<RestPass> passes, ClubRules rules)
+        Settlement settlement, IReadOnlyDictionary<string, MemberLedger> ledgers, IReadOnlyList<RestPass> passes, ClubRules rules,
+        DateTimeOffset? bankThrough = null)
     {
         var week = settlement.Week;
         var header = $"""
@@ -20,6 +21,7 @@ public static class SettlementMessage
             기간: {week.Monday:MM-dd} 02:01 ~ {week.AddWeeks(1).Monday:MM-dd} 02:00
             기준: 주 {rules.WeeklyTarget}회 / 미달 1회당 {Won(rules.FinePerMiss)}
             """;
+        if (bankThrough is { } through) header += $"\n통장 반영: {CertCalendar.ToKst(through):MM-dd HH:mm}까지";
         if (settlement.Results.Count == 0) return [$"{header}\n\n정산할 멤버가 없어요."];
 
         var messages = new List<string>();

@@ -224,7 +224,7 @@
         loaded = true;
     }
 
-    private string Who(string id) => id == "system" ? "자동" : names.GetValueOrDefault(id, id);
+    private string Who(string id) => id == "system" ? "자동" : id == "bank" ? "통장 대조" : names.GetValueOrDefault(id, id);
 
     private static string KindName(EntryKind kind) => kind switch
     {

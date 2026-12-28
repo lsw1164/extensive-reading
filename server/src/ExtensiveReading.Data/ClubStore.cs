@@ -10,20 +10,20 @@ namespace ExtensiveReading.Data;
 /// </summary>
 public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 {
-    private CollectionReference Settlements => db.Collection("settlements");
-    private CollectionReference Entries => db.Collection("ledger_entries");
-    private CollectionReference Claims => db.Collection("payment_claims");
-    private CollectionReference Passes => db.Collection("rest_passes");
-    private CollectionReference PassEvents => db.Collection("rest_pass_events");
-    private CollectionReference Profiles => db.Collection("member_profiles");
-    private CollectionReference Operators => db.Collection("operators");
-    private CollectionReference GroupRests => db.Collection("group_rest_weeks");
+    private CollectionReference Settlements => db.Collection(DbPaths.Settlements);
+    private CollectionReference Entries => db.Collection(DbPaths.LedgerEntries);
+    private CollectionReference Claims => db.Collection(DbPaths.PaymentClaims);
+    private CollectionReference Passes => db.Collection(DbPaths.RestPasses);
+    private CollectionReference PassEvents => db.Collection(DbPaths.RestPassEvents);
+    private CollectionReference Profiles => db.Collection(DbPaths.MemberProfiles);
+    private CollectionReference Operators => db.Collection(DbPaths.Operators);
+    private CollectionReference GroupRests => db.Collection(DbPaths.GroupRestWeeks);
 
     // Members and certifications
 
     public async Task<IReadOnlyList<Member>> ListActiveMembersAsync(CancellationToken ct = default)
     {
-        var snap = await db.Collection("users")
+        var snap = await db.Collection(DbPaths.Users)
             .WhereEqualTo("is_active", true)
             .WhereIn("chat_id", ChatId.Variants(chatId))
             .GetSnapshotAsync(ct);
@@ -32,7 +32,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     public async Task<Member?> FindActiveMemberAsync(string userId, CancellationToken ct = default)
     {
-        var doc = await db.Collection("users").Document(userId).GetSnapshotAsync(ct);
+        var doc = await db.Collection(DbPaths.Users).Document(userId).GetSnapshotAsync(ct);
         return doc.Exists
             && doc.TryGetValue<bool>("is_active", out var active) && active
             && doc.TryGetValue<string>("chat_id", out var chat) && ChatId.Variants(chatId).Contains(chat)
@@ -42,7 +42,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     /// <summary>Everyone ever registered in the group, including those who left. For operators only: it holds real names.</summary>
     public async Task<IReadOnlyList<MemberAccount>> ListAccountsAsync(CancellationToken ct = default)
     {
-        var users = db.Collection("users").WhereIn("chat_id", ChatId.Variants(chatId)).GetSnapshotAsync(ct);
+        var users = db.Collection(DbPaths.Users).WhereIn("chat_id", ChatId.Variants(chatId)).GetSnapshotAsync(ct);
         var profiles = Profiles.GetSnapshotAsync(ct);
         await Task.WhenAll(users, profiles);
         var byId = (await profiles).Documents.ToDictionary(d => d.Id);
@@ -51,7 +51,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     public async Task<MemberAccount?> FindAccountAsync(string userId, CancellationToken ct = default)
     {
-        var user = db.Collection("users").Document(userId).GetSnapshotAsync(ct);
+        var user = db.Collection(DbPaths.Users).Document(userId).GetSnapshotAsync(ct);
         var profile = Profiles.Document(userId).GetSnapshotAsync(ct);
         await Task.WhenAll(user, profile);
         return (await user).Exists && (await user).TryGetValue<string>("chat_id", out var chat) && ChatId.Variants(chatId).Contains(chat)
@@ -80,7 +80,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     /// <summary>Everyone's certifications, both weeks included. Filtering by user here would need an extra index.</summary>
     public async Task<IReadOnlyList<CertEvent>> ListCertificationsAsync(CertWeek first, CertWeek last, CancellationToken ct = default)
     {
-        var snap = await db.Collection("cert_events")
+        var snap = await db.Collection(DbPaths.CertEvents)
             .WhereGreaterThanOrEqualTo("telegram_date", first.Start)
             .WhereLessThan("telegram_date", last.End)
             .GetSnapshotAsync(ct);
@@ -217,13 +217,40 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     public Task VoidEntryAsync(string entryId, string by, DateTimeOffset now, CancellationToken ct = default) =>
         db.RunTransactionAsync(async tx =>
         {
-            var doc = await tx.GetSnapshotAsync(Entries.Document(entryId));
-            if (!doc.Exists) throw new RuleViolationException("기록을 찾을 수 없습니다.");
-            var entry = Mapping.ToEntry(doc);
-            if (entry.Kind == EntryKind.Fine) throw new RuleViolationException("벌금은 취소할 수 없습니다. 면책을 사용해 주세요.");
-            if (entry.VoidedAt is not null) throw new RuleViolationException("이미 취소한 기록입니다.");
-            tx.Set(doc.Reference, Mapping.From(entry with { VoidedAt = now, VoidedBy = by }));
+            // If it came from a bank deposit, that deposit waits for an operator again.
+            var deposits = await tx.GetSnapshotAsync(db.Collection(DbPaths.BankTransactions).WhereEqualTo("entry_id", entryId));
+            await VoidAsync(tx, entryId, by, now);
+            foreach (var d in deposits.Documents)
+            {
+                tx.Update(d.Reference, new Dictionary<string, object?>
+                {
+                    ["status"] = nameof(BankStatus.Review), ["user_id"] = null, ["entry_id"] = null, ["hold"] = true,
+                    ["reason"] = "운영자가 되돌린 입금이에요.", ["by"] = by, ["changed_at"] = now
+                });
+            }
         }, cancellationToken: ct);
+
+    internal async Task VoidAsync(Transaction tx, string entryId, string by, DateTimeOffset now)
+    {
+        var doc = await tx.GetSnapshotAsync(Entries.Document(entryId));
+        if (!doc.Exists) throw new RuleViolationException("기록을 찾을 수 없습니다.");
+        var entry = Mapping.ToEntry(doc);
+        if (entry.Kind == EntryKind.Fine) throw new RuleViolationException("벌금은 취소할 수 없습니다. 면책을 사용해 주세요.");
+        if (entry.VoidedAt is not null) throw new RuleViolationException("이미 취소한 기록입니다.");
+        tx.Set(doc.Reference, Mapping.From(entry with { VoidedAt = now, VoidedBy = by }));
+    }
+
+    internal void Add(Transaction tx, LedgerEntry entry) => tx.Create(Entries.Document(entry.Id), Mapping.From(entry));
+
+    internal async Task<(IReadOnlyList<LedgerEntry> Entries, MemberLedger Ledger)> ReadEntriesAsync(Transaction tx, string userId)
+    {
+        var entries = await tx.GetSnapshotAsync(EntriesOf(userId));
+        return ([.. entries.Documents.Select(Mapping.ToEntry)], BuildLedger(userId, entries, await tx.GetSnapshotAsync(Claims.Document(userId))));
+    }
+
+    /// <summary>When each member last said they paid, for reports not yet cleared.</summary>
+    public async Task<IReadOnlyDictionary<string, DateTimeOffset>> ListClaimTimesAsync(CancellationToken ct = default) =>
+        (await Claims.GetSnapshotAsync(ct)).Documents.Where(d => d.ContainsField("claimed_at")).ToDictionary(d => d.Id, d => d.GetValue<DateTimeOffset>("claimed_at"));
 
     /// <summary>The member says everything owed so far is paid. Returns the amount now awaiting confirmation.</summary>
     public Task<long> ClaimPaidAsync(string userId, DateTimeOffset now, CancellationToken ct = default) =>

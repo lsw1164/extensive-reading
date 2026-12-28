@@ -52,7 +52,7 @@ public sealed class DevTelegramPolling(
         var id = query.From.Id.ToString();
         if (await store.FindActiveMemberAsync(id, ct) is null)
         {
-            await db.Collection("users").Document(id).SetAsync(
+            await db.Collection(DbPaths.Users).Document(id).SetAsync(
                 new { user_id = id, display_name = "시험 멤버", chat_id = settings.GroupChatId, is_active = true }, cancellationToken: ct);
             await store.SetOpeningBalanceAsync(id, 6000, "dev", clock.GetUtcNow(), ct);
         }

@@ -1,6 +1,6 @@
 # 새 독서 인증 앱 (.NET 10)
 
-기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. 아직 배포하지 않았다. 거래내역 업로드는 아직 없다.
+기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. 아직 배포하지 않았다.
 
 - `src/ExtensiveReading.Core`: 날짜와 주차, 집계, 휴독권, 정산, 벌금 장부. 외부 의존이 없다.
 - `src/ExtensiveReading.Data`: Firestore 저장. 기존 `users`, `cert_events`는 읽기만 한다.
@@ -35,7 +35,7 @@ Firestore 에뮬레이터와 샘플 데이터만 쓴다. 실제 DB와 텔레그�
 - `POST /telegram/webhook`: "벌금 납부 알리기" 버튼을 처리한다. 인증 사진과 멤버 등록은 아직 기존 Firebase 함수가 한다.
 - `POST /auth/telegram`: 텔레그램이 서명한 사용자 정보를 확인하고 로그인시킨다.
 - `/`, `/members`, `/paid`, `/rest/{id}`: 대시보드 화면. 그룹의 활성 멤버만 볼 수 있고 요청마다 확인한다.
-- `/ops`, `/ops/members`, `/ops/member/{id}`, `/ops/rest`: 운영자 화면. 운영자인지 요청마다 확인한다.
+- `/ops`, `/ops/members`, `/ops/member/{id}`, `/ops/rest`, `/ops/bank`(거래내역 올리기와 입금 분류): 운영자 화면. 운영자인지 요청마다 확인한다.
 - `GET /health`
 
 ## 테스트

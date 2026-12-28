@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using ExtensiveReading.Core;
 using ExtensiveReading.Data;
 using ExtensiveReading.Web.Auth;
@@ -5,7 +7,7 @@ using ExtensiveReading.Web.Auth;
 namespace ExtensiveReading.Web;
 
 /// <summary>What the operator's buttons do. Each returns the message to show, or throws <see cref="RuleViolationException"/>.</summary>
-public sealed class OperatorActions(ClubStore store, GroupNotices notices, Viewer viewer, AppSettings settings, TimeProvider clock)
+public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotices notices, Viewer viewer, AppSettings settings, TimeProvider clock)
 {
     /// <summary>Catches a slip of the finger; no real fine comes near it.</summary>
     private const long MaxAmount = 10_000_000;
@@ -27,6 +29,8 @@ public sealed class OperatorActions(ClubStore store, GroupNotices notices, Viewe
             await store.AddGroupRestWeekAsync(week, by, now, ct);
             return $"{week.Monday:M/d} 주를 전체 휴독으로 지정했어요.";
         }
+
+        if (action.StartsWith("bank-", StringComparison.Ordinal)) return await RunBankAsync(action, form, by, now, ct);
 
         var member = (userId.Length > 0 ? await store.FindAccountAsync(userId, ct) : null) ?? throw new RuleViolationException("멤버를 찾을 수 없습니다.");
         switch (action)
@@ -67,7 +71,9 @@ public sealed class OperatorActions(ClubStore store, GroupNotices notices, Viewe
                 var real = form["real"].ToString().Trim();
                 var payers = form["payers"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
                 await store.SetNamesAsync(member.Id, real.Length > 0 ? real : null, payers, by, now, ct);
-                return "이름을 저장했어요.";
+                var found = await bank.MatchAsync(settings.OperatorIds, now, ct);
+                await notices.SendPaymentsAsync(found, ct);
+                return found.Count == 0 ? "이름을 저장했어요." : $"이름을 저장하고, 기다리던 입금 {found.Count}건을 납부로 처리했어요. 그룹에도 알렸어요.";
             }
             case "grant":
                 await store.GrantPassAsync(member.Id, Weeks(form), form["reason"].ToString(), by, now, ct: ct);
@@ -97,6 +103,67 @@ public sealed class OperatorActions(ClubStore store, GroupNotices notices, Viewe
         }
 
         Task ChangePass(Func<RestPass, IReadOnlyList<RestPass>, RestPass> change) => store.ChangePassAsync(member.Id, form["pass"].ToString(), change, ct, by);
+    }
+
+    private async Task<string> RunBankAsync(string action, IFormCollection form, string by, DateTimeOffset now, CancellationToken ct)
+    {
+        var deposit = form["deposit"].ToString();
+        if (action is not ("bank-start" or "bank-upload") && !Regex.IsMatch(deposit, "^[0-9a-f]{24}$")) throw new RuleViolationException("거래를 찾을 수 없어요.");
+        switch (action)
+        {
+            case "bank-start":
+                if (!DateOnly.TryParseExact(form["start"], "yyyy-MM-dd", out var start) || start > DateOnly.FromDateTime(CertCalendar.ToKst(now)))
+                {
+                    throw new RuleViolationException("오늘이나 그 전 날짜를 골라 주세요.");
+                }
+
+                await bank.SetStartAsync(start, by, now, ct);
+                return $"{start:M/d}부터 들어온 입금을 봐요.{await MatchAsync()}";
+            case "bank-upload":
+            {
+                var added = await bank.ImportAsync(BankStatement.Parse(await ReadAsync(form.Files.GetFile("file"), ct)), by, now, ct);
+                return $"새 거래 {added}건을 저장했어요.{await MatchAsync()}";
+            }
+            case "bank-assign":
+            {
+                var member = await FindMemberAsync(form["payer"].ToString()) ?? throw new RuleViolationException("멤버를 골라 주세요.");
+                if (await bank.AssignAsync(deposit, member, by, now, ct) is not { } match) return "이미 확인한 납부와 연결했어요.";
+                await notices.SendPaymentsAsync([match], ct);
+                return $"{member.Name} 님의 납부로 처리했어요. 그룹에도 알렸어요.";
+            }
+            case "bank-notfine":
+                await bank.MarkNotFineAsync(deposit, form["reason"].ToString(), by, now, ct);
+                return "벌금이 아닌 입금으로 처리했어요.";
+            case "bank-undo":
+                await bank.UndoAsync(deposit, by, now, ct);
+                return "확인할 입금으로 되돌렸어요. 그룹에는 올리지 않았어요.";
+            default:
+                throw new RuleViolationException("알 수 없는 동작입니다.");
+        }
+
+        async Task<string> MatchAsync()
+        {
+            var found = await bank.MatchAsync(settings.OperatorIds, now, ct);
+            await notices.SendPaymentsAsync(found, ct);
+            return found.Count == 0 ? "" : $" {found.Count}건을 벌금 납부로 처리하고 그룹에 알렸어요.";
+        }
+
+        async Task<MemberAccount?> FindMemberAsync(string id) => id.Length > 0 ? await store.FindAccountAsync(id, ct) : null;
+    }
+
+    private static async Task<string> ReadAsync(IFormFile? file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0) throw new RuleViolationException("파일을 골라 주세요.");
+        if (file.Length > 5_000_000) throw new RuleViolationException("파일이 너무 커요.");
+        try
+        {
+            using var reader = new StreamReader(file.OpenReadStream(), new UTF8Encoding(false, throwOnInvalidBytes: true));
+            return await reader.ReadToEndAsync(ct);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new RuleViolationException("CSV 파일을 읽을 수 없어요. 엑셀 파일이 아니라 CSV(UTF-8)로 내보냈는지 확인해 주세요.");
+        }
     }
 
     private static long Amount(string text) =>

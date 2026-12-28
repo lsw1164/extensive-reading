@@ -9,6 +9,9 @@ public static class CertCalendar
     private static readonly TimeSpan Kst = TimeSpan.FromHours(9);
     private static readonly TimeSpan DayStart = new(2, 1, 0);
 
+    /// <summary>Korean wall-clock time, for display.</summary>
+    public static DateTime ToKst(DateTimeOffset at) => at.UtcDateTime + Kst;
+
     public static DateOnly DayOf(DateTimeOffset at) =>
         DateOnly.FromDateTime((at.UtcDateTime + Kst - DayStart));
 

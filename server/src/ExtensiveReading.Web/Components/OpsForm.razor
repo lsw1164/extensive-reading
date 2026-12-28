@@ -1,4 +1,4 @@
-<form method="post" action="/actions/ops/@Action">
+<form method="post" action="/actions/ops/@Action" enctype="@(Upload ? "multipart/form-data" : null)">
     <AntiforgeryToken />
     @if (User is not null)
     {
@@ -11,6 +11,7 @@
 @code {
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     [Parameter, EditorRequired] public string Button { get; set; } = "";
+    [Parameter] public bool Upload { get; set; }
     [Parameter] public string? User { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }
