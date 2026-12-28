@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ExtensiveReading.Core/ExtensiveReading.Core.csproj" />
+    <Project Path="src/ExtensiveReading.Data/ExtensiveReading.Data.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ExtensiveReading.Tests/ExtensiveReading.Tests.csproj" />
+  </Folder>
+</Solution>
