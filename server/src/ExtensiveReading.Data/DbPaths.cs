@@ -3,7 +3,7 @@ namespace ExtensiveReading.Data;
 /// <summary>Every Firestore path the app uses. Renaming one here leaves its existing data behind.</summary>
 public static class DbPaths
 {
-    // Filled by the Telegram webhook, which is still the TypeScript code. The names must match it.
+    // The names and formats come from the earlier TypeScript webhook, whose data is still in use.
     public const string Users = "users";
     public const string CertEvents = "cert_events";
 

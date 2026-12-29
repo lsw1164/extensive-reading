@@ -3,7 +3,7 @@ using ExtensiveReading.Core;
 
 namespace ExtensiveReading.Tests;
 
-/// <summary>The fixture was produced by running packages/shared (time.ts, cert-events.ts), so both must agree.</summary>
+/// <summary>The fixture was produced by the earlier TypeScript code (since removed), so both must agree.</summary>
 public class TypeScriptParityTests
 {
     private sealed record Moment(DateTimeOffset At, string DayKey, DateTimeOffset CurrentStart, DateTimeOffset CurrentEnd, DateTimeOffset LastStart);
