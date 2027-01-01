@@ -9,52 +9,70 @@
     return; // Blazor renders once before the data arrives.
 }
 <OpsTabs Current="me" />
-<header class="top">
-    <div class="wrap">
-        <div class="row">
-            <a class="btn who" href="/members">@person.Name@(isMe ? " (나)" : "") ▼</a>
-            @if (!isMe)
-            {
-                <a class="btn who" href="/">내 화면으로</a>
-            }
-        </div>
-        @if (ledger is not null)
+<main class="wrap end">
+    <div class="row">
+        <a class="@Seed.Small" href="/members">@person.Name@(isMe ? " (나)" : "")<Icon Name="down" /></a>
+        @if (!isMe)
         {
-            <h1>@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "확인 대기" : "밀린 벌금 없음")</h1>
-            <p>
-                @(restText ?? $"이번 주 {count}/{weeklyTarget}회{(count >= weeklyTarget ? ", 목표 달성" : "")}")
-                @if (ledger.AwaitingConfirmation > 0)
-                {
-                    <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text>
-                }
-                @if (ledger.Credit > 0)
-                {
-                    <text> · 미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</text>
-                }
-            </p>
-            @if (isMe && ledger.Unpaid > 0)
-            {
-                <a class="btn pay" href="/paid">벌금 납부 알리기</a>
-            }
+            <a class="@Seed.Small" href="/">내 화면으로</a>
+        }
+    </div>
+    @if (DoneText is { } done)
+    {
+        <Notice>@done</Notice>
+    }
+
+    <section class="week">
+        @if (restText is not null && weekDays.Count == 0)
+        {
+            <h1>이번 주는 쉬어요</h1>
+            <p class="mute">@restText</p>
         }
         else
         {
-            <h1>@(restText is null ? $"{count}/{weeklyTarget}회" : "휴독 중")</h1>
-            <p>@(restText ?? "이번 주 인증")</p>
+            <h1>이번 주 @(weekDays.Count)/@(weeklyTarget)회</h1>
+            <p class="mute">@(restText ?? (weekDays.Count >= weeklyTarget ? "목표를 달성했어요" : $"목표까지 {weeklyTarget - weekDays.Count}번 남았어요"))</p>
+            <ol class="slots @(Month is null && Done is null ? "press" : "") @(Math.Max(weeklyTarget, weekDays.Count) > 4 ? "many" : "")">
+                @for (var i = 0; i < Math.Max(weeklyTarget, weekDays.Count); i++)
+                {
+                    <li>
+                        @if (i < weekDays.Count)
+                        {
+                            <div class="slot on l@(Math.Min(i + 1, 3))" role="img" aria-label="@(i + 1)번째 인증 @weekDays[i].ToString("M/d")"><b>@weekDays[i].ToString("M/d")</b><small>@("일월화수목금토"[(int)weekDays[i].DayOfWeek])요일</small></div>
+                        }
+                        else
+                        {
+                            <div class="slot" role="img" aria-label="@(i + 1)번째 인증 전">@(i + 1)</div>
+                        }
+                    </li>
+                }
+            </ol>
         }
-    </div>
-</header>
+    </section>
 
-<main class="wrap end">
-    @if (DoneText is { } done)
+    @if (ledger is not null)
     {
-        <p class="done" role="status">@done</p>
+        <section class="band money">
+            <strong class="@(ledger.Unpaid > 0 ? "bad" : null)">@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "통장 확인을 기다려요" : "밀린 벌금 없음")</strong>
+            @if (ledger.AwaitingConfirmation > 0)
+            {
+                <p class="mute">확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</p>
+            }
+            @if (ledger.Credit > 0)
+            {
+                <p class="mute">미리 낸 돈 @SettlementMessage.Won(ledger.Credit)</p>
+            }
+            @if (isMe && ledger.Unpaid > 0)
+            {
+                <a class="@Seed.Primary" href="/paid">벌금 납부 알리기</a>
+            }
+        </section>
     }
 
-    <div class="mon" id="cal">
-        <a class="btn @(shown <= earliest ? "off" : "")" href="@MonthLink(-1)" aria-label="이전 달">◀</a>
+    <div class="mon band" id="cal">
+        <a class="@Seed.IconOnly @(shown <= earliest ? "off" : "")" href="@MonthLink(-1)" aria-label="이전 달"><Icon Name="left" /></a>
         <h2>@(shown.Year)년 @(shown.Month)월</h2>
-        <a class="btn @(shown >= latest ? "off" : "")" href="@MonthLink(1)" aria-label="다음 달">▶</a>
+        <a class="@Seed.IconOnly @(shown >= latest ? "off" : "")" href="@MonthLink(1)" aria-label="다음 달"><Icon Name="right" /></a>
     </div>
     <p class="key small mute"><span class="l1">1번째</span><span class="l2">2번째</span><span class="l3">3번째부터</span></p>
     <div class="cal">
@@ -129,14 +147,14 @@
                     </div>
                     @if (status == RestPassStatus.Unused)
                     {
-                        <a class="btn main" href="/rest/@p.Id">사용하기</a>
+                        <a class="@Seed.Small" href="/rest/@p.Id">사용하기</a>
                     }
                     else if (status == RestPassStatus.Scheduled)
                     {
                         <form method="post" action="/actions/rest/cancel">
                             <AntiforgeryToken />
                             <input type="hidden" name="passId" value="@p.Id" />
-                            <button>신청 취소</button>
+                            <button class="@Seed.Small">신청 취소</button>
                         </form>
                     }
                 </li>
@@ -158,7 +176,8 @@
     private DateOnly shown, earliest, latest;
     private Member? person;
     private bool isMe;
-    private int count, weeklyTarget;
+    private int weeklyTarget;
+    private IReadOnlyList<DateOnly> weekDays = [];
     private string? restText;
     private MemberLedger? ledger;
     private IReadOnlyList<RestPass> myPasses = [];
@@ -178,18 +197,18 @@
         var week = CertWeek.At(now);
         var weeks = MonthCalendar.WeeksOf(shown);
         var events = Store.ListCertificationsAsync(weeks[0], weeks[^1]);
-        var counts = Store.CountCertificationsAsync(week);
+        var thisWeek = Store.ListCertificationsAsync(week, week);
         var passes = isMe ? Store.ListPassesWithAnnualAsync(target.UserId, now) : Store.ListPassesAsync(target.UserId);
         var groupRests = Store.ListGroupRestWeeksAsync();
         var settlements = Store.FindSettlementsAsync(weeks);
         var ownLedger = isMe || Viewer.IsOperator ? Store.GetLedgerAsync(target.UserId) : null;
         var policies = Store.GetFinePoliciesAsync();
-        await Task.WhenAll(events, counts, policies, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
+        await Task.WhenAll(events, thisWeek, policies, passes, groupRests, settlements, ownLedger ?? Task.CompletedTask);
 
         person = target;
         weeklyTarget = (await policies).For(week).Target;
         ledger = ownLedger is null ? null : await ownLedger;
-        count = (await counts).GetValueOrDefault(person.UserId);
+        weekDays = [.. (await thisWeek).Where(e => e.UserId == person.UserId).Select(e => CertCalendar.DayOf(e.At)).Distinct().Order()];
         restText = RestText.For(person.UserId, week, await passes, await groupRests);
         rows = MonthCalendar.Build(shown, person.UserId, await events, await passes, await groupRests, await settlements, ledger, weeklyTarget, now);
         if (isMe)

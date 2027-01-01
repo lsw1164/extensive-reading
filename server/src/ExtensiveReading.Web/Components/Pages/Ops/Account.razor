@@ -10,13 +10,13 @@
 <main class="wrap end">
     @if (loaded && account is null)
     {
-        <h1 class="ask">멤버를 찾을 수 없어요</h1>
-        <a class="btn" href="/ops/members">목록으로</a>
+        <h1>멤버를 찾을 수 없어요</h1>
+        <a class="@Seed.Secondary" href="/ops/members">목록으로</a>
     }
     else if (loaded && account is not null)
     {
         <FlashMessage Done="@Done" Problem="@Problem" />
-        <h1 class="ask">@account.Name@(account.IsActive ? "" : " (나감)")</h1>
+        <h1>@account.Name@(account.IsActive ? "" : " (나감)")</h1>
         <p>
             <span class="@(ledger.Unpaid > 0 ? "bad" : "mute")">@(ledger.Outstanding == 0 ? "밀린 벌금 없음" : $"미납 {SettlementMessage.Won(ledger.Unpaid)}")</span>
             @if (ledger.AwaitingConfirmation > 0) { <text> · 확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</text> }
@@ -24,7 +24,7 @@
         @if (ledger.Charged > 0 || ledger.Received > 0) { <LedgerSums Charged="ledger.Charged" Received="ledger.Received" Waived="ledger.Waived" Outstanding="ledger.Outstanding" Credit="ledger.Credit" /> }
         @if (account.IsActive)
         {
-            <a class="btn" href="/?who=@Uri.EscapeDataString(UserId)">캘린더 보기</a>
+            <a class="@Seed.Small" href="/?who=@Uri.EscapeDataString(UserId)">캘린더 보기</a>
         }
 
         <h2>벌금</h2>

@@ -25,6 +25,7 @@
         @foreach (var (title, people) in new[] { ("낼 돈이 남은 멤버", rows.Where(r => r.Ledger.Outstanding > 0).ToList()), ("모두 낸 멤버", rows.Where(r => r.Ledger.Outstanding == 0).ToList()) })
         {
             <h2>@title @(people.Count)명</h2>
+            if (people.Count == 0) { continue; }
             <table class="pay-table">
                 <thead><tr><th>멤버</th><th>입금</th><th>남음</th></tr></thead>
                 <tbody>

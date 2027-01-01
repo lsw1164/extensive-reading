@@ -2,10 +2,10 @@
 
 @if (Viewer.IsOperator)
 {
-    <nav class="wrap tabs" aria-label="메뉴">
+    <nav class="tabs" aria-label="메뉴">
         @foreach (var (id, href, text) in Tabs)
         {
-            <a class="btn" href="@href" aria-current="@(id == Current ? "page" : null)">@text</a>
+            <a href="@href" aria-current="@(id == Current ? "page" : null)"><Icon Name="@id" />@text</a>
         }
     </nav>
 }

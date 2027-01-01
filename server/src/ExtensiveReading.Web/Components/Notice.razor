@@ -1,0 +1,8 @@
+<div class="notice-box seed-callout__root seed-callout__root--tone_@(Problem ? "critical" : "positive")" role="@(Problem ? "alert" : "status")">
+    <div class="seed-callout__content">@ChildContent</div>
+</div>
+
+@code {
+    [Parameter] public bool Problem { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

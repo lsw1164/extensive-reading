@@ -12,18 +12,18 @@
     {
         @if (ledger.AwaitingConfirmation > 0)
         {
-            <h1 class="ask">이미 알렸어요</h1>
+            <h1>이미 알렸어요</h1>
             <p>@SettlementMessage.Won(ledger.AwaitingConfirmation)이 통장 확인을 기다리고 있어요.</p>
         }
         else
         {
-            <h1 class="ask">낼 벌금이 없어요</h1>
+            <h1>낼 벌금이 없어요</h1>
         }
-        <a class="btn" href="/">돌아가기</a>
+        <div class="cta"><a class="@Seed.Secondary" href="/">돌아가기</a></div>
     }
     else
     {
-        <h1 class="ask">@SettlementMessage.Won(ledger.Unpaid)을 입금하셨나요?</h1>
+        <h1>@SettlementMessage.Won(ledger.Unpaid)을 입금하셨나요?</h1>
         <ul>
             @foreach (var c in ledger.Charges.Where(c => c.Status == ChargeStatus.Unpaid))
             {
@@ -31,10 +31,10 @@
             }
         </ul>
         <p class="small mute">알리면 그룹에 이름과 금액이 올라갑니다. 통장에서 입금이 확인되면 납부 완료로 바뀝니다.</p>
-        <form method="post" action="/actions/paid" class="act">
+        <form method="post" action="/actions/paid" class="cta">
             <AntiforgeryToken />
-            <a class="btn" href="/">아니요</a>
-            <button class="main">네, 알리기</button>
+            <a class="@Seed.Secondary" href="/">아니요</a>
+            <button class="@Seed.Primary">네, 알리기</button>
         </form>
     }
 </main>

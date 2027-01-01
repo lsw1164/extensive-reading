@@ -1,13 +1,22 @@
 @inject Viewer Viewer
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-seed-color-mode="light-only">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <base href="/" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="@Assets["seed/base.css"]" />
+    <link rel="stylesheet" href="@Assets["seed/action-button.css"]" />
+    <link rel="stylesheet" href="@Assets["seed/callout.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
+    <script>
+        // Telegram's own light or dark setting, kept by app.js, comes before the phone's. Here so the page never flashes.
+        const phoneIsDark = matchMedia("(prefers-color-scheme: dark)");
+        const applyScheme = () => document.documentElement.dataset.seedColorMode =
+            `${sessionStorage.getItem("scheme") ?? (phoneIsDark.matches ? "dark" : "light")}-only`;
+        phoneIsDark.addEventListener("change", applyScheme);
+        applyScheme();
+    </script>
     <HeadOutlet />
 </head>
 <body data-user="@Context?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value">

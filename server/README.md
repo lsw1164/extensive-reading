@@ -71,3 +71,7 @@ dotnet test     # 에뮬레이터가 필요한 테스트는 건너뛴다
 GitHub는 저장된 키 없이 Workload Identity로 GCP에 로그인한다. 각 프로젝트의 `github-deploy` 서비스 계정을 쓰며, 이 저장소의 정해진 브랜치(`dev`는 dev 프로젝트, `main`은 prod 프로젝트)에서만 쓸 수 있다. prod에는 아직 만들지 않았다.
 
 Docker는 필요 없다. .NET SDK가 이미지를 만들어 Artifact Registry에 올린다. Cloud Run의 환경 변수와 비밀값(Secret Manager)은 배포할 때 바뀌지 않는다.
+
+## 화면 스타일
+
+`src/ExtensiveReading.Web/wwwroot/seed/`는 [SEED Design](https://seed-design.io)의 `@seed-design/css` 3.7.1에서 그대로 가져온 파일이다(Apache 2.0). 직접 고치지 않고, 새 버전으로 바꿀 때는 `npm pack @seed-design/css`로 받아 `base.min.css`(이름은 `base.css`), `recipes/action-button.css`, `recipes/callout.css`, `LICENSE`, `NOTICE`를 덮어쓴다. 우리 스타일은 `wwwroot/app.css`, 버튼 종류는 `Seed.cs`에 있다.

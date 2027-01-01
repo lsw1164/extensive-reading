@@ -5,19 +5,30 @@
 
 <PageTitle>멤버</PageTitle>
 <main class="wrap end">
-    <div class="mon"><h2>누구의 캘린더를 볼까요?</h2><a class="btn" href="/">닫기</a></div>
-    <ul>
+    <h1>누구의 캘린더를 볼까요?</h1>
+    <ul class="people">
         @foreach (var m in members)
         {
             var isMe = m.UserId == Viewer.Member.UserId;
+            var count = counts.GetValueOrDefault(m.UserId);
+            var rest = RestText.For(m.UserId, week, passes, groupRests);
             <li>
                 <a class="line" href="@(isMe ? "/" : $"/?who={Uri.EscapeDataString(m.UserId)}")">
-                    <b>@m.Name@(isMe ? " (나)" : "")</b>
-                    <span class="small mute">@(RestText.For(m.UserId, week, passes, groupRests) ?? $"이번 주 {counts.GetValueOrDefault(m.UserId)}/{weeklyTarget}회")</span>
+                    <span>
+                        <b>@m.Name@(isMe ? " (나)" : "")</b>
+                        <span class="small mute">@(rest ?? $"이번 주 {count}/{weeklyTarget}회")</span>
+                    </span>
+                    @if (rest is null)
+                    {
+                        <span class="dots" aria-hidden="true">
+                            @for (var i = 1; i <= Math.Max(weeklyTarget, count); i++) { <i class="@(i <= count ? $"l{Math.Min(i, 3)}" : null)"></i> }
+                        </span>
+                    }
                 </a>
             </li>
         }
     </ul>
+    <div class="cta"><a class="@Seed.Secondary" href="/">내 화면으로</a></div>
 </main>
 
 @code {

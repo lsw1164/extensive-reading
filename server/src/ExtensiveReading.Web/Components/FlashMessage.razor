@@ -2,11 +2,11 @@
 
 @if (Flash.Read(Done) is { } done)
 {
-    <p class="done" role="status">@done</p>
+    <Notice>@done</Notice>
 }
 @if (Flash.Read(Problem) is { } problem)
 {
-    <p class="done bad" role="alert">@problem</p>
+    <Notice Problem="true">@problem</Notice>
 }
 
 @code {

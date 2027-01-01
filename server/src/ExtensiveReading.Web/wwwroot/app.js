@@ -3,6 +3,30 @@
   app?.ready();
   app?.expand();
 
+  if (app?.initData) {
+    // Telegram has its own light or dark setting, which can differ from the phone's.
+    const applyTheme = () => {
+      sessionStorage.setItem("scheme", app.colorScheme);
+      applyScheme(); // In App.razor.
+      const color = app.colorScheme === "dark" ? "#16171b" : "#ffffff"; // SEED's bg-layer-default
+      if (app.isVersionAtLeast("6.9")) { app.setHeaderColor(color); app.setBackgroundColor(color); }
+      if (app.isVersionAtLeast("7.10")) app.setBottomBarColor(color);
+    };
+    applyTheme();
+    app.onEvent("themeChanged", applyTheme);
+
+    if (app.isVersionAtLeast("6.1")) {
+      const path = location.pathname;
+      const parent = path.startsWith("/ops/member/") ? "/ops/members"
+        : new URLSearchParams(location.search).has("who") ? "/members"
+        : path === "/members" || path === "/paid" || path.startsWith("/rest/") ? "/" : null;
+      if (parent) { app.BackButton.onClick(() => location.assign(parent)); app.BackButton.show(); } else app.BackButton.hide();
+
+      if (document.querySelector(".notice-box")) app.HapticFeedback.notificationOccurred(document.querySelector(".notice-box[role=alert]") ? "error" : "success");
+      document.addEventListener("submit", () => app.HapticFeedback.impactOccurred("light"));
+    }
+  }
+
   const open = document.getElementById("open");
   const fail = text => {
     open.querySelector("h1").textContent = "열지 못했어요";
