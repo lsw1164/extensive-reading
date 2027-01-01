@@ -2,7 +2,8 @@ using ExtensiveReading.Core;
 
 namespace ExtensiveReading.Web;
 
-public sealed record CalendarDay(DateOnly Date, bool InMonth, bool IsToday, bool Certified);
+/// <param name="Level">Which certified day of its week this is, counted from Monday: 1, 2, 3 and so on. 0 when not certified.</param>
+public sealed record CalendarDay(DateOnly Date, bool InMonth, bool IsToday, int Level);
 
 public sealed record CalendarRow(IReadOnlyList<CalendarDay> Days, string Title, string? Detail, bool Alert);
 
@@ -26,9 +27,10 @@ public static class MonthCalendar
         var today = CertCalendar.DayOf(now);
         return [.. WeeksOf(firstOfMonth).Select(week =>
         {
+            var level = 0;
             var days = Enumerable.Range(0, 7).Select(i => week.Monday.AddDays(i))
-                .Select(d => new CalendarDay(d, d.Month == firstOfMonth.Month, d == today, certified.Contains(d))).ToList();
-            var (title, detail, alert) = Result(week, days.Count(d => d.Certified));
+                .Select(d => new CalendarDay(d, d.Month == firstOfMonth.Month, d == today, certified.Contains(d) ? ++level : 0)).ToList();
+            var (title, detail, alert) = Result(week, level);
             return new CalendarRow(days, title, detail, alert);
         })];
 
