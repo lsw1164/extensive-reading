@@ -53,7 +53,7 @@
     @if (ledger is not null)
     {
         <section class="band money">
-            <strong class="@(ledger.Unpaid > 0 ? "bad" : null)">@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "통장 확인을 기다려요" : "밀린 벌금 없음")</strong>
+            <strong class="@(ledger.Unpaid > 0 ? "bad" : null)">@(ledger.Unpaid > 0 ? $"낼 돈 {SettlementMessage.Won(ledger.Unpaid)}" : ledger.AwaitingConfirmation > 0 ? "입금 확인을 기다리는 중" : "밀린 벌금 없음")</strong>
             @if (ledger.AwaitingConfirmation > 0)
             {
                 <p class="mute">확인 대기 @SettlementMessage.Won(ledger.AwaitingConfirmation)</p>
@@ -106,11 +106,11 @@
             </div>
         }
     </div>
-    <p class="small mute">도장은 인증한 날입니다. 새벽 2시 전에 올린 사진은 전날 인증으로 셉니다.</p>
+    <p class="small mute">인증한 날에 도장이 찍혀요. 새벽 2시까지 올린 사진은 전날 인증으로 기록돼요.</p>
 
     @if (ledger is not null && ledger.Charges.Any(c => c.Remaining > 0))
     {
-        <h2>처리할 벌금</h2>
+        <h2>남은 벌금</h2>
         <ul>
             @foreach (var c in ledger.Charges.Where(c => c.Remaining > 0))
             {

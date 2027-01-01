@@ -18,16 +18,16 @@
                 <label for="start">시작일 (월요일)</label>
                 @* min is a Monday, so step 7 allows only Mondays. *@
                 <input id="start" name="start" type="date" min="2024-01-01" step="7" value="@start?.ToString("yyyy-MM-dd")" required />
-                <p class="small mute">그 전의 벌금, 면책, 입금은 바로 계산에서 빠져요. 기록은 지우지 않으니 날짜를 되돌리면 다시 나와요. 받아야 할 이전 벌금은 멤버 화면의 시작 미납액으로 넣으세요.</p>
+                <p class="small mute">시작일 전의 벌금, 면책, 입금은 바로 계산에서 빠져요. 기록은 지우지 않으니 날짜를 되돌리면 다시 나와요. 그 전부터 밀린 벌금도 받으려면 멤버 화면에서 시작 미납액으로 입력하세요.</p>
             </OpsForm>
         </details>
         <LedgerSums Charged="Sum(l => l.Charged)" Received="Sum(l => l.Received)" Waived="Sum(l => l.Waived)" Outstanding="Sum(l => l.Outstanding)" Credit="Sum(l => l.Credit)" />
-        @foreach (var (title, people) in new[] { ("낼 돈이 남은 멤버", rows.Where(r => r.Ledger.Outstanding > 0).ToList()), ("모두 낸 멤버", rows.Where(r => r.Ledger.Outstanding == 0).ToList()) })
+        @foreach (var (title, people) in new[] { ("벌금이 남은 멤버", rows.Where(r => r.Ledger.Outstanding > 0).ToList()), ("남은 벌금이 없는 멤버", rows.Where(r => r.Ledger.Outstanding == 0).ToList()) })
         {
             <h2>@title @(people.Count)명</h2>
             if (people.Count == 0) { continue; }
             <table class="pay-table">
-                <thead><tr><th>멤버</th><th>입금</th><th>남음</th></tr></thead>
+                <thead><tr><th>멤버</th><th>입금</th><th>남은 금액</th></tr></thead>
                 <tbody>
                     @foreach (var (m, l) in people)
                     {
@@ -72,7 +72,7 @@
                 </select>
                 <label for="steps">인증마다 줄어드는 벌금 (첫 인증부터)</label>
                 <input id="steps" name="steps" required placeholder="예: 3000, 2000, 1000" />
-                <p class="small mute">적은 개수가 주간 목표 횟수예요. 3000, 2000, 1000이면 주 3회이고, 0회 6,000원, 1회 3,000원, 2회 1,000원이에요. 이미 시작한 주는 바뀌지 않아요.</p>
+                <p class="small mute">적은 금액의 개수가 주간 목표 횟수가 돼요. 3000, 2000, 1000이면 목표는 주 3회, 벌금은 0회 6,000원, 1회 3,000원, 2회 1,000원이에요. 이미 시작한 주는 바뀌지 않아요.</p>
             </OpsForm>
         </details>
     }

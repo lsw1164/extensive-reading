@@ -44,7 +44,7 @@
         <ul>
             @foreach (var (name, id, pass) in resting)
             {
-                <li><a class="line" href="/ops/member/@Uri.EscapeDataString(id)"><b>@name</b><span class="small mute">@RestText.Period(pass) (@(pass.Weeks)주권)</span></a></li>
+                <li><a class="line" href="/ops/member/@Uri.EscapeDataString(id)"><b>@name</b><span class="small mute">@RestText.Period(pass) (@(pass.Weeks)주 휴독권)</span></a></li>
             }
             @if (resting.Count == 0) { <li class="mute">없어요.</li> }
         </ul>

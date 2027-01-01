@@ -60,13 +60,13 @@ public sealed record RestPass
         RequireUnused(now);
         if (start <= CertWeek.At(now))
         {
-            throw new RuleViolationException("휴독은 시작하기 전에 신청해야 합니다. 다음 주차부터 고를 수 있습니다.");
+            throw new RuleViolationException("휴독은 시작하기 전에 신청해야 해요. 다음 주부터 골라 주세요.");
         }
 
         var end = start.AddWeeks(Weeks);
         if (allPasses.Any(p => p.Id != Id && !p.IsRevoked && p.StartWeek is { } s && s < p.EndWeek!.Value && start < p.EndWeek!.Value && end > s))
         {
-            throw new RuleViolationException("다른 휴독 기간과 겹칩니다.");
+            throw new RuleViolationException("다른 휴독 기간과 겹쳐요.");
         }
 
         return this with { StartWeek = start };
@@ -76,13 +76,13 @@ public sealed record RestPass
     public RestPass CancelUse(DateTimeOffset now) =>
         StatusAt(now) == RestPassStatus.Scheduled
             ? this with { StartWeek = null }
-            : throw new RuleViolationException("시작 전인 휴독만 취소할 수 있습니다.");
+            : throw new RuleViolationException("아직 시작하지 않은 휴독만 취소할 수 있어요.");
 
     /// <summary>Operator only. The current week stays a rest week, and the next one counts again.</summary>
     public RestPass EndEarly(DateTimeOffset now) =>
         StatusAt(now) == RestPassStatus.InUse
             ? this with { EndedEarlyAt = CertWeek.At(now).AddWeeks(1) }
-            : throw new RuleViolationException("사용 중인 휴독만 끝낼 수 있습니다.");
+            : throw new RuleViolationException("사용 중인 휴독만 끝낼 수 있어요.");
 
     public RestPass ChangeWeeks(int weeks, DateTimeOffset now)
     {
@@ -101,13 +101,13 @@ public sealed record RestPass
     {
         if (StatusAt(now) != RestPassStatus.Unused)
         {
-            throw new RuleViolationException("사용하지 않은 휴독권이 아닙니다.");
+            throw new RuleViolationException("이미 사용했거나 쓸 수 없는 휴독권이에요.");
         }
     }
 
     private static void RequireWeeks(int weeks)
     {
-        if (weeks is < 1 or > 52) throw new RuleViolationException("휴독 기간은 1주에서 52주 사이여야 합니다.");
+        if (weeks is < 1 or > 52) throw new RuleViolationException("휴독 기간은 1주에서 52주 사이여야 해요.");
     }
 
     private static void RequireReason(string reason)

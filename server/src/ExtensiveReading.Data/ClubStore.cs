@@ -255,7 +255,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         {
             var earlier = (await tx.GetSnapshotAsync(EntriesOf(userId))).Documents.Select(Mapping.ToEntry)
                 .Where(e => e.Kind == EntryKind.OpeningBalance).ToList();
-            if (earlier.Any(e => e.VoidedAt is null)) throw new RuleViolationException("시작 미납액이 이미 등록되어 있습니다.");
+            if (earlier.Any(e => e.VoidedAt is null)) throw new RuleViolationException("시작 미납액이 이미 등록돼 있어요.");
             var entry = LedgerEntry.Opening(userId, amount, by, now);
             var id = earlier.Count == 0 ? entry.Id : $"{entry.Id}_{earlier.Count + 1}";
             tx.Create(Entries.Document(id), Mapping.From(entry));
@@ -291,7 +291,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     /// <param name="paymentId">A stable id, such as the bank transaction's, so one payment is never recorded twice.</param>
     public Task AddPaymentAsync(string paymentId, string userId, long amount, string by, DateTimeOffset now, string? note = null, CancellationToken ct = default) =>
-        CreateAsync(LedgerEntry.Payment(paymentId, userId, amount, by, now, note), "이미 처리한 납부입니다.", ct);
+        CreateAsync(LedgerEntry.Payment(paymentId, userId, amount, by, now, note), "이미 처리한 납부예요.", ct);
 
     public Task WaiveAsync(string userId, string chargeId, long amount, string reason, string by, DateTimeOffset now, CancellationToken ct = default) =>
         db.RunTransactionAsync(async tx =>
@@ -321,10 +321,10 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     internal async Task VoidAsync(Transaction tx, string entryId, string by, DateTimeOffset now)
     {
         var doc = await tx.GetSnapshotAsync(Entries.Document(entryId));
-        if (!doc.Exists) throw new RuleViolationException("기록을 찾을 수 없습니다.");
+        if (!doc.Exists) throw new RuleViolationException("기록을 찾을 수 없어요.");
         var entry = Mapping.ToEntry(doc);
-        if (entry.Kind == EntryKind.Fine) throw new RuleViolationException("벌금은 취소할 수 없습니다. 면책을 사용해 주세요.");
-        if (entry.VoidedAt is not null) throw new RuleViolationException("이미 취소한 기록입니다.");
+        if (entry.Kind == EntryKind.Fine) throw new RuleViolationException("벌금 기록은 취소할 수 없어요. 대신 면책해 주세요.");
+        if (entry.VoidedAt is not null) throw new RuleViolationException("이미 취소한 기록이에요.");
         tx.Set(doc.Reference, Mapping.From(entry with { VoidedAt = now, VoidedBy = by }));
     }
 
@@ -402,7 +402,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         db.RunTransactionAsync(async tx =>
         {
             var all = (await tx.GetSnapshotAsync(PassesOf(userId))).Documents.Select(Mapping.ToPass).ToList();
-            var pass = all.FirstOrDefault(p => p.Id == passId) ?? throw new RuleViolationException("휴독권을 찾을 수 없습니다.");
+            var pass = all.FirstOrDefault(p => p.Id == passId) ?? throw new RuleViolationException("휴독권을 찾을 수 없어요.");
             var changed = change(pass, all);
             tx.Set(Passes.Document(passId), Mapping.From(changed));
             var record = Mapping.From(changed);
@@ -418,7 +418,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     {
         if (await FindSettlementAsync(week, ct) is not null)
         {
-            throw new RuleViolationException("이미 정산한 주차는 전체 휴독으로 지정할 수 없습니다.");
+            throw new RuleViolationException("이미 정산한 주차는 전체 휴독으로 지정할 수 없어요.");
         }
 
         await GroupRests.Document(week.ToString()).SetAsync(new Dictionary<string, object> { ["by"] = by, ["at"] = now }, cancellationToken: ct);
@@ -426,7 +426,7 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     public async Task RemoveGroupRestWeekAsync(CertWeek week, CancellationToken ct = default)
     {
-        if (await FindSettlementAsync(week, ct) is not null) throw new RuleViolationException("이미 정산한 주차는 바꿀 수 없습니다.");
+        if (await FindSettlementAsync(week, ct) is not null) throw new RuleViolationException("이미 정산한 주차는 바꿀 수 없어요.");
         await GroupRests.Document(week.ToString()).DeleteAsync(cancellationToken: ct);
     }
 

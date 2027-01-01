@@ -35,7 +35,7 @@ public sealed record Settlement(CertWeek Week, DateTimeOffset SettledAt, IReadOn
     {
         if (now < week.End)
         {
-            throw new RuleViolationException("아직 끝나지 않은 주차는 정산할 수 없습니다.");
+            throw new RuleViolationException("아직 끝나지 않은 주차는 정산할 수 없어요.");
         }
 
         var resting = passes.Where(p => p.Covers(week)).Select(p => p.UserId).ToHashSet();

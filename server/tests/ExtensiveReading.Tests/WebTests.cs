@@ -829,10 +829,10 @@ public sealed class WebTests : IDisposable
 
         string Text(string html) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " "), @"\s+", " ");
         var page = Text(await Html(op, "/ops"));
-        Assert.Contains("벌금 24,000원 면책 2,000원 입금 18,000원 미리 낸 돈 1,000원 남음 5,000원", page);
-        Assert.Contains("낼 돈이 남은 멤버 1명 멤버 입금 남음 멤버1 실명 없음 · 벌금 12,000원 · 면책 2,000원 5,000원 5,000원", page);
-        Assert.Contains("모두 낸 멤버 1명 멤버 입금 남음 멤버2 실명 없음 · 벌금 12,000원 13,000원 0원", page);
-        Assert.Contains("벌금 12,000원 면책 2,000원 입금 5,000원 남음 5,000원", Text(await Html(op, "/ops/member/1")));
+        Assert.Contains("벌금 24,000원 면책 2,000원 입금 18,000원 미리 낸 돈 1,000원 남은 금액 5,000원", page);
+        Assert.Contains("벌금이 남은 멤버 1명 멤버 입금 남은 금액 멤버1 실명 없음 · 벌금 12,000원 · 면책 2,000원 5,000원 5,000원", page);
+        Assert.Contains("남은 벌금이 없는 멤버 1명 멤버 입금 남은 금액 멤버2 실명 없음 · 벌금 12,000원 13,000원 0원", page);
+        Assert.Contains("벌금 12,000원 면책 2,000원 입금 5,000원 남은 금액 5,000원", Text(await Html(op, "/ops/member/1")));
     }
 
     [EmulatorFact]
@@ -871,7 +871,7 @@ public sealed class WebTests : IDisposable
         var ledger = await Store.GetLedgerAsync("1");
         Assert.Equal([ChargeStatus.Waived, ChargeStatus.Paid], ledger.Charges.Select(c => c.Status));
         Assert.Equal((0L, 0L), (ledger.Outstanding, ledger.Credit));
-        Assert.Contains("그 주의 벌금 이하", await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", "2000"), ("reason", "휴독")));
+        Assert.Contains("그 주의 벌금보다 클 수 없어요", await Do(op, "waive", "1", ("charge", "fine_2027-01-04_1"), ("amount", "2000"), ("reason", "휴독")));
     }
 
     private Task<HttpResponseMessage> PostPhoto(long id, string kst, long user = 1, string? album = null, long chat = -100777, bool bot = false, bool photo = true) =>
@@ -898,7 +898,7 @@ public sealed class WebTests : IDisposable
         Assert.Equal([
             "✅ 1월 11일(월) 인증 완료!\n이번 주 1/3회",
             "✅ 1월 11일(월)은 이미 인증됐어요.\n이번 주 1/3회",
-            "✅ 1월 12일(화) 인증 완료!\n이번 주 2/3회\n새벽 2시까지 올린 사진은 전날 인증으로 세요.",
+            "✅ 1월 12일(화) 인증 완료!\n이번 주 2/3회\n새벽 2시까지 올린 사진은 전날 인증으로 기록돼요.",
             "✅ 1월 13일(수) 인증 완료!\n이번 주 3/3회 · 목표 달성 🎉"
         ], Notices);
         Assert.Equal(10, (long)telegram.Calls[0].Body["reply_parameters"]!["message_id"]!);

@@ -43,7 +43,7 @@
                 <input type="hidden" name="payment" value="@Guid.NewGuid()" />
                 <label for="pay">통장에 들어온 금액</label>
                 <input id="pay" name="amount" inputmode="numeric" required value="@(Suggested > 0 ? Suggested : "")" />
-                <p class="small mute">오래된 벌금부터 채워요. 확인하면 그룹에 이름과 금액이 올라가요.</p>
+                <p class="small mute">오래된 벌금부터 차례로 처리해요. 확인하면 그룹에 이름과 금액이 올라가요.</p>
             </OpsForm>
         </details>
         @if (ledger.AwaitingConfirmation > 0)
@@ -71,7 +71,7 @@
                     <input id="part" name="amount" inputmode="numeric" />
                     <label for="why">사유</label>
                     <input id="why" name="reason" required placeholder="예: 병원 입원" />
-                    <p class="small mute">이미 낸 주를 면책하면 그 돈은 다음 벌금으로 넘어가요.</p>
+                    <p class="small mute">이미 벌금을 낸 주를 면책하면 그 돈은 다른 벌금을 내는 데 쓰여요.</p>
                 </OpsForm>
             </details>
         }
@@ -87,7 +87,7 @@
         }
 
         <h2>이름</h2>
-        <p>@(account.RealName is null ? "실명이 아직 없어요." : $"실명 {account.RealName}")@(account.PayerNames.Count > 0 ? $" · 다른 입금자명 {string.Join(", ", account.PayerNames)}" : "")</p>
+        <p>@(account.RealName is null ? "아직 실명을 등록하지 않았어요." : $"실명 {account.RealName}")@(account.PayerNames.Count > 0 ? $" · 다른 입금자명 {string.Join(", ", account.PayerNames)}" : "")</p>
         <details>
             <summary>실명과 입금자명 고치기</summary>
             <OpsForm Action="names" Button="저장하기" User="@UserId">
@@ -161,7 +161,7 @@
         {
             <details>
                 <summary>운영자로 지정</summary>
-                <OpsForm Action="operator-add" Button="지정하기" User="@UserId"><p class="small mute">모든 멤버의 실명, 벌금, 휴독권을 보고 바꿀 수 있게 돼요.</p></OpsForm>
+                <OpsForm Action="operator-add" Button="지정하기" User="@UserId"><p class="small mute">지정하면 모든 멤버의 실명, 벌금, 휴독권을 보고 바꿀 수 있어요.</p></OpsForm>
             </details>
         }
 
@@ -230,7 +230,7 @@
         loaded = true;
     }
 
-    private string Who(string id) => id == "system" ? "자동" : id == "bank" ? "통장 대조" : names.GetValueOrDefault(id, id);
+    private string Who(string id) => id == "system" ? "자동" : id == "bank" ? "통장 자동 확인" : names.GetValueOrDefault(id, id);
 
     private static string KindName(EntryKind kind) => kind switch
     {
@@ -240,6 +240,6 @@
     private static string StatusName(RestPassStatus status) => status switch
     {
         RestPassStatus.Unused => "미사용", RestPassStatus.Scheduled => "사용 예정", RestPassStatus.InUse => "사용 중",
-        RestPassStatus.Used => "사용 완료", RestPassStatus.Expired => "기한 지남", _ => "회수"
+        RestPassStatus.Used => "사용 완료", RestPassStatus.Expired => "기간 만료", _ => "회수"
     };
 }

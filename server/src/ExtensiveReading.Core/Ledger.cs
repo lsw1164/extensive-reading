@@ -56,7 +56,7 @@ public sealed record LedgerEntry
     };
 
     private static long Positive(long amount) =>
-        amount > 0 ? amount : throw new RuleViolationException("금액은 0원보다 커야 합니다.");
+        amount > 0 ? amount : throw new RuleViolationException("금액은 0원보다 커야 해요.");
 }
 
 public enum ChargeStatus { Unpaid, AwaitingConfirmation, Paid, Waived }
@@ -111,9 +111,9 @@ public sealed record MemberLedger(string UserId, IReadOnlyList<Charge> Charges, 
     /// <summary>Creates a waiver for all or part of one charge, paid or not.</summary>
     public LedgerEntry Waive(string id, string chargeId, long amount, string reason, string by, DateTimeOffset now)
     {
-        var charge = Charges.FirstOrDefault(c => c.Id == chargeId) ?? throw new RuleViolationException("벌금을 찾을 수 없습니다.");
+        var charge = Charges.FirstOrDefault(c => c.Id == chargeId) ?? throw new RuleViolationException("벌금을 찾을 수 없어요.");
         if (string.IsNullOrWhiteSpace(reason)) throw new RuleViolationException("사유를 적어 주세요.");
-        if (amount <= 0 || amount > charge.Waivable) throw new RuleViolationException("면책 금액은 그 주의 벌금 이하여야 합니다.");
+        if (amount <= 0 || amount > charge.Waivable) throw new RuleViolationException("면책 금액은 그 주의 벌금보다 클 수 없어요.");
         return new LedgerEntry
         {
             Id = id, UserId = UserId, Kind = EntryKind.Waiver, Amount = amount, ChargeId = chargeId, Week = charge.Week,

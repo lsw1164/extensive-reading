@@ -25,7 +25,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 return $"{week.Monday:M/d} 주의 전체 휴독을 취소했어요.";
             }
 
-            if (week < CertWeek.At(now)) throw new RuleViolationException("지난 주차는 지정할 수 없습니다.");
+            if (week < CertWeek.At(now)) throw new RuleViolationException("이미 지난 주차는 지정할 수 없어요.");
             await store.AddGroupRestWeekAsync(week, by, now, ct);
             return $"{week.Monday:M/d} 주를 전체 휴독으로 지정했어요.";
         }
@@ -36,7 +36,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
             if (action == "policy-remove")
             {
                 await store.RemoveFinePolicyAsync(from, now, ct);
-                return $"{from.Monday:M/d} 주부터 바꾸려던 정책을 취소했어요.";
+                return $"{from.Monday:M/d} 주부터 적용하려던 정책을 취소했어요.";
             }
 
             var steps = form["steps"].ToString().Split([',', '/', ' '], StringSplitOptions.RemoveEmptyEntries)
@@ -55,7 +55,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
 
         if (action.StartsWith("bank-", StringComparison.Ordinal)) return await RunBankAsync(action, form, by, now, ct);
 
-        var member = (userId.Length > 0 ? await store.FindAccountAsync(userId, ct) : null) ?? throw new RuleViolationException("멤버를 찾을 수 없습니다.");
+        var member = (userId.Length > 0 ? await store.FindAccountAsync(userId, ct) : null) ?? throw new RuleViolationException("멤버를 찾을 수 없어요.");
         switch (action)
         {
             case "pay":
@@ -65,7 +65,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 var amount = Amount(form["amount"].ToString());
                 if ((await bank.GetStateAsync(ct))?.Start is { } start && DateOnly.FromDateTime(CertCalendar.ToKst(now)) < start)
                 {
-                    throw new RuleViolationException($"{start:yyyy.M.d}부터 계산해서, 그 전에 확인한 납부는 반영되지 않아요.");
+                    throw new RuleViolationException($"계산 시작일({start:yyyy.M.d}) 전에 확인한 납부는 반영되지 않아요.");
                 }
 
                 if (!await store.ConfirmPaymentAsync($"manual_{payment:N}", member.Id, amount, by, now, ct)) return "이미 처리한 납부예요.";
@@ -87,7 +87,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
             case "void":
             {
                 var entry = form["entry"].ToString();
-                if ((await store.ListEntriesAsync(member.Id, ct)).All(e => e.Id != entry)) throw new RuleViolationException("기록을 찾을 수 없습니다.");
+                if ((await store.ListEntriesAsync(member.Id, ct)).All(e => e.Id != entry)) throw new RuleViolationException("기록을 찾을 수 없어요.");
                 await store.VoidEntryAsync(entry, by, now, ct);
                 return "기록을 취소했어요.";
             }
@@ -101,7 +101,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 await store.SetNamesAsync(member.Id, real.Length > 0 ? real : null, payers, by, now, ct);
                 var found = await bank.MatchAsync(now, ct);
                 await notices.SendPaymentsAsync(found, ct);
-                return found.Count == 0 ? "이름을 저장했어요." : $"이름을 저장하고, 기다리던 입금 {found.Count}건을 납부로 처리했어요. 그룹에도 알렸어요.";
+                return found.Count == 0 ? "이름을 저장했어요." : $"이름을 저장하고 기다리던 입금 {found.Count}건을 납부로 처리했어요. 그룹에도 알렸어요.";
             }
             case "grant":
                 await store.GrantPassAsync(member.Id, Weeks(form), form["reason"].ToString(), by, now, ct: ct);
@@ -119,15 +119,15 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 await ChangePass((p, _) => p.EndEarly(now));
                 return "이번 주까지만 쉬고 다음 주부터 다시 인증해요.";
             case "operator-add":
-                if (!member.IsActive) throw new RuleViolationException("그룹에 있는 멤버만 운영자가 될 수 있습니다.");
+                if (!member.IsActive) throw new RuleViolationException("그룹에 있는 멤버만 운영자로 지정할 수 있어요.");
                 await store.AddOperatorAsync(member.Id, by, now, ct);
                 return "운영자로 지정했어요.";
             case "operator-remove":
-                if (settings.OperatorIds.Contains(member.Id)) throw new RuleViolationException("설정으로 지정한 운영자는 화면에서 해제할 수 없습니다.");
+                if (settings.OperatorIds.Contains(member.Id)) throw new RuleViolationException("설정으로 지정한 운영자는 화면에서 해제할 수 없어요.");
                 await store.RemoveOperatorAsync(member.Id, ct);
                 return "운영자를 해제했어요.";
             default:
-                throw new RuleViolationException("알 수 없는 동작입니다.");
+                throw new RuleViolationException("처리할 수 없는 요청이에요.");
         }
 
         Task ChangePass(Func<RestPass, IReadOnlyList<RestPass>, RestPass> change) => store.ChangePassAsync(member.Id, form["pass"].ToString(), change, ct, by);
@@ -158,7 +158,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 await bank.UndoAsync(deposit, by, now, ct);
                 return "확인할 입금으로 되돌렸어요. 그룹에는 올리지 않았어요.";
             default:
-                throw new RuleViolationException("알 수 없는 동작입니다.");
+                throw new RuleViolationException("처리할 수 없는 요청이에요.");
         }
 
         async Task<MemberAccount?> FindMemberAsync(string id) => id.Length > 0 ? await store.FindAccountAsync(id, ct) : null;

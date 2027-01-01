@@ -36,6 +36,6 @@ public sealed class CertReceipts(ClubStore store, TelegramClient telegram, TimeP
         var day = CertCalendar.DayOf(at);
         var date = $"{day.Month}월 {day.Day}일({"일월화수목금토"[(int)day.DayOfWeek]})";
         var text = (already ? $"✅ {date}은 이미 인증됐어요." : $"✅ {date} 인증 완료!") + $"\n이번 주 {count}/{target}회" + (count >= target ? " · 목표 달성 🎉" : "");
-        return DateOnly.FromDateTime(CertCalendar.ToKst(at)) == day ? text : text + "\n새벽 2시까지 올린 사진은 전날 인증으로 세요.";
+        return DateOnly.FromDateTime(CertCalendar.ToKst(at)) == day ? text : text + "\n새벽 2시까지 올린 사진은 전날 인증으로 기록돼요.";
     }
 }

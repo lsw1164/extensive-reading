@@ -19,7 +19,7 @@
         else
         {
             <h2>거래내역 올리기</h2>
-            <p class="small mute">@(state.Through is { } t ? $"{Show(t)}까지 반영했어요. 다음 파일은 조회기간을 {CertCalendar.ToKst(t):M/d} 또는 그 전부터로 내려받으세요. 겹치는 거래는 건너뛰어요." : $"조회기간을 {state.Start:M/d} 또는 그 전부터로 내려받으세요.")</p>
+            <p class="small mute">@(state.Through is { } t ? $"{Show(t)}까지 반영했어요. 다음에 내려받을 때는 조회 시작일을 {CertCalendar.ToKst(t):M/d}이나 그보다 앞선 날로 정하세요. 겹치는 거래는 건너뛰어요." : $"거래내역을 내려받을 때 조회 시작일을 {state.Start:M/d}이나 그보다 앞선 날로 정하세요.")</p>
             <OpsForm Action="bank-upload" Button="올리기" Upload="true">
                 <label for="file">카카오뱅크 거래내역 (CSV)</label>
                 <input id="file" name="file" type="file" accept=".csv,text/csv" required />
@@ -49,7 +49,7 @@
                         </details>
                         <details>
                             <summary>벌금 아님</summary>
-                            <OpsForm Action="bank-notfine" Button="벌금 아님으로 처리하기">
+                            <OpsForm Action="bank-notfine" Button="벌금이 아닌 입금으로 처리하기">
                                 <input type="hidden" name="deposit" value="@d.Id" />
                                 <label for="r-@d.Id">사유</label>
                                 <input id="r-@d.Id" name="reason" maxlength="100" placeholder="예: 회식비 정산" required />
@@ -62,14 +62,14 @@
 
             @if (missing.Count > 0)
             {
-                <h2>알렸지만 입금이 안 보이는 멤버</h2>
+                <h2>납부를 알렸지만 입금이 안 보이는 멤버</h2>
                 <ul>
                     @foreach (var (a, amount) in missing)
                     {
                         <li><a class="line" href="/ops/member/@Uri.EscapeDataString(a.Id)"><b>@a.Name</b><span class="small mute">@(a.RealName ?? "실명 없음")</span></a><div>@SettlementMessage.Won(amount)</div></li>
                     }
                 </ul>
-                <p class="small mute">다른 이름으로 보냈다면 멤버 화면에서 입금자명을 등록하세요. 자동으로 다시 대조해요.</p>
+                <p class="small mute">다른 이름으로 보냈다면 멤버 화면에서 입금자명을 등록하세요. 등록하면 입금 내역을 자동으로 다시 확인해요.</p>
             }
 
             <h2>최근 처리한 입금</h2>

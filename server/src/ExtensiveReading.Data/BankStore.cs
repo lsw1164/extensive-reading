@@ -49,7 +49,7 @@ public sealed class BankStore(FirestoreDb db, ClubStore club)
         var needed = state.Through is { } through ? CertCalendar.ToKst(through).Date : state.Start.ToDateTime(TimeOnly.MinValue);
         if (statement.From.ToDateTime(TimeOnly.MinValue) > needed)
         {
-            throw new RuleViolationException($"중간에 빠지는 기간이 생겨요. 조회기간을 {needed:yyyy.MM.dd} 또는 그 전부터로 해서 다시 내려받아 주세요.");
+            throw new RuleViolationException($"중간에 빠지는 기간이 있어요. 조회 시작일을 {needed:yyyy.MM.dd}이나 그보다 앞선 날로 정해 다시 내려받아 주세요.");
         }
 
         var rows = statement.Rows.DistinctBy(r => r.Id).ToList();
