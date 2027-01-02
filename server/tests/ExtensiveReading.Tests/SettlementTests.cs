@@ -21,7 +21,7 @@ public class SettlementTests
     [Fact]
     public void Resting_members_are_not_fined()
     {
-        var pass = RestPass.Grant("p", "u", 1, "휴가", "op", Kst("2027-01-05T12:00")).Use(Week, [], Kst("2027-01-05T12:00"));
+        var pass = RestPass.Grant("p", "u", 1, "휴가", "op", Kst("2027-01-05T12:00")).Use(Week, [], RestScheduleTests.None, Kst("2027-01-05T12:00"));
         Assert.Equal((WeekOutcome.Resting, 0L), (Settle(0, passes: [pass]).Outcome, Settle(0, passes: [pass]).Fine));
         Assert.Equal((WeekOutcome.GroupRest, 0L), (Settle(0, groupRest: [Week]).Outcome, Settle(0, groupRest: [Week]).Fine));
     }

@@ -32,7 +32,7 @@
                 <select id="start" name="start">
                     @foreach (var s in starts)
                     {
-                        <option value="@s">@s.Monday.ToString("M/d") ~ @s.AddWeeks(pass.Weeks).Monday.ToString("M/d") 새벽 2시</option>
+                        <option value="@s.StartWeek">@RestText.Period(s)@(s.GroupRestWeeks > 0 ? $" ({RestText.Length(s)})" : "")</option>
                     }
                 </select>
                 <div class="cta">
@@ -51,7 +51,7 @@
     [SupplyParameterFromQuery] private string? Problem { get; set; }
 
     private RestPass? pass;
-    private List<CertWeek> starts = [];
+    private List<RestPass> starts = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -60,13 +60,14 @@
         pass = all.FirstOrDefault(p => p.Id == PassId && p.StatusAt(now) == RestPassStatus.Unused);
         if (pass is not null)
         {
-            starts = [.. Enumerable.Range(1, WeeksAhead).Select(i => CertWeek.At(now).AddWeeks(i)).Where(s => CanStart(s, all, now))];
+            var groupRests = await Store.ListGroupRestWeeksAsync();
+            starts = [.. Enumerable.Range(1, WeeksAhead).Select(i => TryUse(CertWeek.At(now).AddWeeks(i), all, groupRests, now)).OfType<RestPass>()];
         }
     }
 
-    private bool CanStart(CertWeek start, IReadOnlyList<RestPass> all, DateTimeOffset now)
+    private RestPass? TryUse(CertWeek start, IReadOnlyList<RestPass> all, IReadOnlySet<CertWeek> groupRests, DateTimeOffset now)
     {
-        try { pass!.Use(start, all, now); return true; }
-        catch (RuleViolationException) { return false; }
+        try { return pass!.Use(start, all, groupRests, now); }
+        catch (RuleViolationException) { return null; }
     }
 }

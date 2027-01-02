@@ -358,10 +358,18 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
     // Rest passes
 
     public async Task<IReadOnlyList<RestPass>> ListPassesAsync(string userId, CancellationToken ct = default) =>
-        [.. (await PassesOf(userId).GetSnapshotAsync(ct)).Documents.Select(Mapping.ToPass)];
+        await ResolveAsync(PassesOf(userId), ct);
 
     public async Task<IReadOnlyList<RestPass>> ListAllPassesAsync(CancellationToken ct = default) =>
-        [.. (await Passes.GetSnapshotAsync(ct)).Documents.Select(Mapping.ToPass)];
+        await ResolveAsync(Passes, ct);
+
+    private async Task<IReadOnlyList<RestPass>> ResolveAsync(Query passes, CancellationToken ct)
+    {
+        var groupRests = ListGroupRestWeeksAsync(ct);
+        var found = passes.GetSnapshotAsync(ct);
+        await Task.WhenAll(groupRests, found);
+        return RestSchedule.Resolve((await found).Documents.Select(Mapping.ToPass), await groupRests);
+    }
 
     public async Task<RestPass> GrantPassAsync(string userId, int? weeks, string reason, string by, DateTimeOffset now, DateOnly? expiresOn = null, CancellationToken ct = default)
     {
@@ -398,12 +406,13 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
 
     /// <summary>Applies one change to a member's pass, seeing all of their passes in the same transaction, and records who did it.</summary>
     /// <param name="by">Null when the member did it themselves.</param>
-    public Task<RestPass> ChangePassAsync(string userId, string passId, Func<RestPass, IReadOnlyList<RestPass>, RestPass> change, CancellationToken ct = default, string? by = null) =>
+    public Task<RestPass> ChangePassAsync(string userId, string passId, Func<RestPass, IReadOnlyList<RestPass>, IReadOnlySet<CertWeek>, RestPass> change, CancellationToken ct = default, string? by = null) =>
         db.RunTransactionAsync(async tx =>
         {
-            var all = (await tx.GetSnapshotAsync(PassesOf(userId))).Documents.Select(Mapping.ToPass).ToList();
+            var groupRests = ToWeeks(await tx.GetSnapshotAsync(GroupRests));
+            var all = RestSchedule.Resolve((await tx.GetSnapshotAsync(PassesOf(userId))).Documents.Select(Mapping.ToPass), groupRests);
             var pass = all.FirstOrDefault(p => p.Id == passId) ?? throw new RuleViolationException("휴독권을 찾을 수 없어요.");
-            var changed = change(pass, all);
+            var changed = change(pass, all, groupRests);
             tx.Set(Passes.Document(passId), Mapping.From(changed));
             var record = Mapping.From(changed);
             (record["pass_id"], record["changed_by"], record["changed_at"]) = (passId, by ?? userId, FieldValue.ServerTimestamp);
@@ -412,7 +421,9 @@ public sealed class ClubStore(FirestoreDb db, string chatId, ClubRules rules)
         }, cancellationToken: ct);
 
     public async Task<IReadOnlySet<CertWeek>> ListGroupRestWeeksAsync(CancellationToken ct = default) =>
-        (await GroupRests.GetSnapshotAsync(ct)).Documents.Select(d => CertWeek.Parse(d.Id)).ToHashSet();
+        ToWeeks(await GroupRests.GetSnapshotAsync(ct));
+
+    private static HashSet<CertWeek> ToWeeks(QuerySnapshot groupRests) => [.. groupRests.Documents.Select(d => CertWeek.Parse(d.Id))];
 
     public async Task AddGroupRestWeekAsync(CertWeek week, string by, DateTimeOffset now, CancellationToken ct = default)
     {

@@ -16,12 +16,15 @@ public sealed record RestPass
     public DateOnly? ExpiresOn { get; init; }
     public CertWeek? StartWeek { get; init; }
 
+    /// <summary>Weeks the whole club rested during this rest. They do not use up the pass, so the rest runs that much longer. Worked out by <see cref="RestSchedule"/>, not saved.</summary>
+    public int GroupRestWeeks { get; init; }
+
     /// <summary>Exclusive. Set only when an operator ends a rest early.</summary>
     public CertWeek? EndedEarlyAt { get; init; }
     public bool IsRevoked { get; init; }
 
     /// <summary>Exclusive.</summary>
-    public CertWeek? EndWeek => EndedEarlyAt ?? StartWeek?.AddWeeks(Weeks);
+    public CertWeek? EndWeek => EndedEarlyAt ?? StartWeek?.AddWeeks(Weeks + GroupRestWeeks);
 
     public bool Covers(CertWeek week) => !IsRevoked && StartWeek is { } start && week >= start && week < EndWeek!.Value;
 
@@ -55,7 +58,8 @@ public sealed record RestPass
             rules.AnnualPassExpiresAtYearEnd ? new DateOnly(year, 12, 31) : null);
 
     /// <param name="allPasses">Every pass of the same member, used to refuse overlapping rests.</param>
-    public RestPass Use(CertWeek start, IEnumerable<RestPass> allPasses, DateTimeOffset now)
+    /// <param name="groupRests">Weeks the whole club rests, which make the rest longer.</param>
+    public RestPass Use(CertWeek start, IEnumerable<RestPass> allPasses, IReadOnlySet<CertWeek> groupRests, DateTimeOffset now)
     {
         RequireUnused(now);
         if (start <= CertWeek.At(now))
@@ -63,19 +67,20 @@ public sealed record RestPass
             throw new RuleViolationException("휴독은 시작하기 전에 신청해야 해요. 다음 주부터 골라 주세요.");
         }
 
-        var end = start.AddWeeks(Weeks);
+        var used = RestSchedule.Extend(this with { StartWeek = start }, groupRests);
+        var end = used.EndWeek!.Value;
         if (allPasses.Any(p => p.Id != Id && !p.IsRevoked && p.StartWeek is { } s && s < p.EndWeek!.Value && start < p.EndWeek!.Value && end > s))
         {
             throw new RuleViolationException("다른 휴독 기간과 겹쳐요.");
         }
 
-        return this with { StartWeek = start };
+        return used;
     }
 
     /// <summary>Takes back a request before the rest starts.</summary>
     public RestPass CancelUse(DateTimeOffset now) =>
         StatusAt(now) == RestPassStatus.Scheduled
-            ? this with { StartWeek = null }
+            ? this with { StartWeek = null, GroupRestWeeks = 0 }
             : throw new RuleViolationException("아직 시작하지 않은 휴독만 취소할 수 있어요.");
 
     /// <summary>Operator only. The current week stays a rest week, and the next one counts again.</summary>

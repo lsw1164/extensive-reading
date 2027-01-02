@@ -12,7 +12,7 @@ public class RestPassTests
     [Fact]
     public void Covers_exactly_its_own_length()
     {
-        var pass = Pass().Use(Week("2027-01-04"), [], Kst("2027-01-02T12:00"));
+        var pass = Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, Kst("2027-01-02T12:00"));
         Assert.False(pass.Covers(Week("2026-12-28")));
         Assert.True(pass.Covers(Week("2027-01-04")));
         Assert.True(pass.Covers(Week("2027-01-25")));
@@ -22,25 +22,25 @@ public class RestPassTests
     [Fact]
     public void Must_be_requested_before_the_week_starts()
     {
-        Pass().Use(Week("2027-01-04"), [], Kst("2027-01-04T02:00"));
-        Assert.Throws<RuleViolationException>(() => Pass().Use(Week("2027-01-04"), [], Kst("2027-01-04T02:01")));
+        Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, Kst("2027-01-04T02:00"));
+        Assert.Throws<RuleViolationException>(() => Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, Kst("2027-01-04T02:01")));
     }
 
     [Fact]
     public void Rests_may_touch_but_not_overlap()
     {
         var now = Kst("2027-01-02T12:00");
-        var first = Pass("a").Use(Week("2027-01-11"), [], now);
-        Pass("b").Use(Week("2027-02-08"), [first], now);
-        Pass("b", 1).Use(Week("2027-01-04"), [first], now);
-        Assert.Throws<RuleViolationException>(() => Pass("b").Use(Week("2027-02-01"), [first], now));
-        Assert.Throws<RuleViolationException>(() => Pass("b", 2).Use(Week("2027-01-04"), [first], now));
+        var first = Pass("a").Use(Week("2027-01-11"), [], RestScheduleTests.None, now);
+        Pass("b").Use(Week("2027-02-08"), [first], RestScheduleTests.None, now);
+        Pass("b", 1).Use(Week("2027-01-04"), [first], RestScheduleTests.None, now);
+        Assert.Throws<RuleViolationException>(() => Pass("b").Use(Week("2027-02-01"), [first], RestScheduleTests.None, now));
+        Assert.Throws<RuleViolationException>(() => Pass("b", 2).Use(Week("2027-01-04"), [first], RestScheduleTests.None, now));
     }
 
     [Fact]
     public void Can_be_cancelled_only_before_it_starts()
     {
-        var pass = Pass().Use(Week("2027-01-04"), [], Kst("2027-01-02T12:00"));
+        var pass = Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, Kst("2027-01-02T12:00"));
         Assert.Equal(RestPassStatus.Unused, pass.CancelUse(Kst("2027-01-03T12:00")).StatusAt(Kst("2027-01-03T12:00")));
         Assert.Throws<RuleViolationException>(() => pass.CancelUse(Kst("2027-01-04T02:01")));
     }
@@ -48,7 +48,7 @@ public class RestPassTests
     [Fact]
     public void Ending_early_keeps_the_current_week()
     {
-        var ended = Pass().Use(Week("2027-01-04"), [], Kst("2027-01-02T12:00")).EndEarly(Kst("2027-01-13T12:00"));
+        var ended = Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, Kst("2027-01-02T12:00")).EndEarly(Kst("2027-01-13T12:00"));
         Assert.True(ended.Covers(Week("2027-01-11")));
         Assert.False(ended.Covers(Week("2027-01-18")));
     }
@@ -59,8 +59,8 @@ public class RestPassTests
         var pass = RestPass.Annual("u", 2027, Rules, Kst("2027-01-01T12:00"));
         Assert.Equal(4, pass.Weeks);
         Assert.Equal(RestPassStatus.Expired, pass.StatusAt(Kst("2028-01-01T12:00")));
-        Assert.True(pass.Use(Week("2028-01-03"), [], Kst("2027-12-31T12:00")).Covers(Week("2028-01-24")));
-        Assert.Throws<RuleViolationException>(() => pass.Use(Week("2028-01-10"), [], Kst("2028-01-02T12:00")));
+        Assert.True(pass.Use(Week("2028-01-03"), [], RestScheduleTests.None, Kst("2027-12-31T12:00")).Covers(Week("2028-01-24")));
+        Assert.Throws<RuleViolationException>(() => pass.Use(Week("2028-01-10"), [], RestScheduleTests.None, Kst("2028-01-02T12:00")));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public class RestPassTests
     {
         var now = Kst("2027-01-02T12:00");
         Assert.Equal(8, Pass().ChangeWeeks(8, now).Weeks);
-        Assert.Throws<RuleViolationException>(() => Pass().Use(Week("2027-01-04"), [], now).ChangeWeeks(8, now));
-        Assert.Throws<RuleViolationException>(() => Pass().Revoke(now).Use(Week("2027-01-04"), [], now));
+        Assert.Throws<RuleViolationException>(() => Pass().Use(Week("2027-01-04"), [], RestScheduleTests.None, now).ChangeWeeks(8, now));
+        Assert.Throws<RuleViolationException>(() => Pass().Revoke(now).Use(Week("2027-01-04"), [], RestScheduleTests.None, now));
     }
 }
