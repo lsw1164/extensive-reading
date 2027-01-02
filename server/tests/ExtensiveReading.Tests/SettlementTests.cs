@@ -46,7 +46,7 @@ public class SettlementTests
 
         var settlement = Settlement.Calculate(Week, [new Member("u", "n")], new Dictionary<string, int> { ["u"] = 1 }, [], new HashSet<CertWeek>(), new ClubRules(), new FineSchedule(3000, 2000, 1000), Week.End);
         Assert.Equal(3000, Assert.Single(settlement.Results).Fine);
-        Assert.Contains("기준: 주 3회 / 벌금 0회 6,000원, 1회 3,000원, 2회 1,000원",
+        Assert.Contains("기준: 주 3회 / 인증 0회면 벌금 6,000원, 1회면 3,000원, 2회면 1,000원",
             ExtensiveReading.Web.SettlementMessage.Build(settlement, new Dictionary<string, MemberLedger> { ["u"] = MemberLedger.Build("u", []) }, [])[0]);
     }
 

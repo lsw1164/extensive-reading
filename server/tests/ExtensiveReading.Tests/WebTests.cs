@@ -669,7 +669,7 @@ public sealed class WebTests : IDisposable
 
         Assert.Contains("이미 시작한", await Policy("policy", ("week", "2027-01-18"), ("steps", "1000")));
         Assert.Contains("처럼 적어", await Policy("policy", ("week", "2027-01-25"), ("steps", "삼천")));
-        Assert.Contains("1/25 주부터 주 2회, 벌금 0회 4,000원, 1회 1,000원", await Policy("policy", ("week", "2027-01-25"), ("steps", "3000, 1000")));
+        Assert.Contains("1/25 주부터 주 2회, 인증 0회면 벌금 4,000원, 1회면 1,000원", await Policy("policy", ("week", "2027-01-25"), ("steps", "3000, 1000")));
         Assert.Contains("이번 주 0/3회", await Html(op, "/members"));
 
         var next = CertWeek.Parse("2027-01-25");

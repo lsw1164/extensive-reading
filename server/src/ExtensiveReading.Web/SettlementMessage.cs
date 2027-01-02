@@ -44,7 +44,7 @@ public static class SettlementMessage
 
     public static string FineRule(FineSchedule fines) => fines.IsFlat
         ? $"미달 1회당 {Won(fines.Steps[0])}"
-        : "벌금 " + string.Join(", ", Enumerable.Range(0, fines.Target).Select(count => $"{count}회 {Won(fines.For(count))}"));
+        : "인증 " + string.Join(", ", Enumerable.Range(0, fines.Target).Select(count => $"{count}회면 {(count == 0 ? "벌금 " : "")}{Won(fines.For(count))}"));
 
     public static string Won(long amount) => amount.ToString("N0", CultureInfo.InvariantCulture) + "원";
 
