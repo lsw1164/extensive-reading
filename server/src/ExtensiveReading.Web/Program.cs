@@ -160,8 +160,8 @@ actions.MapPost("/rest", async ([FromForm] string passId, [FromForm] string star
     if (!DateOnly.TryParseExact(start, "yyyy-MM-dd", out var monday) || monday.DayOfWeek != DayOfWeek.Monday) return Results.BadRequest();
     try
     {
-        var pass = await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, all) => pass.Use(new CertWeek(monday), all, clock.GetUtcNow()), ct);
-        await notices.SendAsync($"📚 {viewer.Member.Name} 님이 휴독을 신청했어요.\n{RestText.Period(pass)} ({pass.Weeks}주)", ct);
+        var pass = await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, all, groupRests) => pass.Use(new CertWeek(monday), all, groupRests, clock.GetUtcNow()), ct);
+        await notices.SendAsync($"📚 {viewer.Member.Name} 님이 휴독을 신청했어요.\n{RestText.Period(pass)} ({RestText.Length(pass)})", ct);
     }
     catch (RuleViolationException)
     {
@@ -175,7 +175,7 @@ actions.MapPost("/rest/cancel", async ([FromForm] string passId, Viewer viewer, 
 {
     try
     {
-        await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, _) => pass.CancelUse(clock.GetUtcNow()), ct);
+        await store.ChangePassAsync(viewer.Member.UserId, passId, (pass, _, _) => pass.CancelUse(clock.GetUtcNow()), ct);
         await notices.SendAsync($"📚 {viewer.Member.Name} 님이 휴독 신청을 취소했어요.", ct);
     }
     catch (RuleViolationException)

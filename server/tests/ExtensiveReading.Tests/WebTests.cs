@@ -314,6 +314,22 @@ public sealed class WebTests : IDisposable
     }
 
     [EmulatorFact]
+    public async Task A_rest_over_a_group_week_shows_the_same_longer_period_everywhere()
+    {
+        await AddUser("1");
+        await Store.AddGroupRestWeekAsync(CertWeek.Parse("2027-02-01"), "op", Now);
+        var browser = await SignIn("1");
+        await browser.GetAsync("/");
+        const string page = "/rest/annual_2027_1";
+        Assert.Contains("1/25 ~ 3/1 새벽 2시 (4주 + 전체 휴독 1주)", await Html(browser, page));
+
+        telegram.Calls.Clear();
+        await Submit(browser, page, "/actions/rest", ("passId", "annual_2027_1"), ("start", "2027-01-25"));
+        Assert.Equal("📚 멤버1 님이 휴독을 신청했어요.\n1/25 ~ 3/1 새벽 2시 (4주 + 전체 휴독 1주)", Assert.Single(Notices));
+        Assert.Contains("사용 예정 · 1/25 ~ 3/1 새벽 2시", await Html(browser, "/"));
+    }
+
+    [EmulatorFact]
     public async Task Open_page_never_points_to_another_site()
     {
         Assert.Contains("data-return=\"/members\"", await Browser().GetStringAsync("/open?ReturnUrl=%2Fmembers"));

@@ -107,16 +107,16 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 await store.GrantPassAsync(member.Id, Weeks(form), form["reason"].ToString(), by, now, ct: ct);
                 return $"{Weeks(form)}주 휴독권을 지급했어요.";
             case "pass-weeks":
-                await ChangePass((p, _) => p.ChangeWeeks(Weeks(form), now));
+                await ChangePass((p, _, _) => p.ChangeWeeks(Weeks(form), now));
                 return "휴독권 기간을 바꿨어요.";
             case "pass-revoke":
-                await ChangePass((p, _) => p.Revoke(now));
+                await ChangePass((p, _, _) => p.Revoke(now));
                 return "휴독권을 회수했어요.";
             case "pass-cancel":
-                await ChangePass((p, _) => p.CancelUse(now));
+                await ChangePass((p, _, _) => p.CancelUse(now));
                 return "휴독 신청을 취소했어요.";
             case "pass-end":
-                await ChangePass((p, _) => p.EndEarly(now));
+                await ChangePass((p, _, _) => p.EndEarly(now));
                 return "이번 주까지만 쉬고 다음 주부터 다시 인증해요.";
             case "operator-add":
                 if (!member.IsActive) throw new RuleViolationException("그룹에 있는 멤버만 운영자로 지정할 수 있어요.");
@@ -130,7 +130,7 @@ public sealed class OperatorActions(ClubStore store, BankStore bank, GroupNotice
                 throw new RuleViolationException("처리할 수 없는 요청이에요.");
         }
 
-        Task ChangePass(Func<RestPass, IReadOnlyList<RestPass>, RestPass> change) => store.ChangePassAsync(member.Id, form["pass"].ToString(), change, ct, by);
+        Task ChangePass(Func<RestPass, IReadOnlyList<RestPass>, IReadOnlySet<CertWeek>, RestPass> change) => store.ChangePassAsync(member.Id, form["pass"].ToString(), change, ct, by);
     }
 
     private async Task<string> RunBankAsync(string action, IFormCollection form, string by, DateTimeOffset now, CancellationToken ct)

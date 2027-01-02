@@ -43,7 +43,7 @@ public class ClubStoreTests
             AddCert("1", "2027-01-12T10:00"), AddCert("1", "2027-01-13T01:30"), AddCert("1", "2027-01-18T02:00"),
             AddCert("1", "2027-01-18T02:01"), AddCert("1", "2027-01-11T02:00"));
         var pass = await Store.GrantPassAsync("5", null, "출장", "op", Week.Start.AddDays(-3));
-        await Store.ChangePassAsync("5", pass.Id, (p, all) => p.Use(Week, all, Week.Start.AddDays(-3)));
+        await Store.ChangePassAsync("5", pass.Id, (p, all, groupRests) => p.Use(Week, all, groupRests, Week.Start.AddDays(-3)));
 
         var first = await Store.SettleAsync(Week, Now);
         await AddUser("6");
@@ -101,7 +101,7 @@ public class ClubStoreTests
     {
         Assert.True(await Store.GrantAnnualPassAsync("1", 2027, Now));
         Assert.False(await Store.GrantAnnualPassAsync("1", 2027, Now));
-        var used = await Store.ChangePassAsync("1", "annual_2027_1", (p, all) => p.Use(CertWeek.Parse("2027-02-01"), all, Now));
+        var used = await Store.ChangePassAsync("1", "annual_2027_1", (p, all, groupRests) => p.Use(CertWeek.Parse("2027-02-01"), all, groupRests, Now));
         Assert.Equal(used, Assert.Single(await Store.ListPassesAsync("1")));
     }
 
@@ -112,5 +112,40 @@ public class ClubStoreTests
         await Store.AddGroupRestWeekAsync(Week, "op", Now);
         Assert.Equal(WeekOutcome.GroupRest, Assert.Single((await Store.SettleAsync(Week, Now)).Results).Outcome);
         await Assert.ThrowsAsync<RuleViolationException>(() => Store.AddGroupRestWeekAsync(Week, "op", Now));
+    }
+
+    [EmulatorFact]
+    public async Task A_group_week_set_after_the_request_moves_the_end_of_the_rest_and_back()
+    {
+        await AddUser("1");
+        var pass = await Store.GrantPassAsync("1", 2, "출장", "op", Now);
+        var start = CertWeek.Parse("2027-02-01");
+        await Store.ChangePassAsync("1", pass.Id, (p, all, groupRests) => p.Use(start, all, groupRests, Now));
+
+        await Store.AddGroupRestWeekAsync(start.AddWeeks(1), "op", Now);
+        Assert.Equal(start.AddWeeks(3), Assert.Single(await Store.ListAllPassesAsync()).EndWeek);
+        await Store.RemoveGroupRestWeekAsync(start.AddWeeks(1));
+        Assert.Equal(start.AddWeeks(2), Assert.Single(await Store.ListPassesAsync("1")).EndWeek);
+        await Store.AddGroupRestWeekAsync(start.AddWeeks(1), "op", Now);
+
+        var outcomes = new List<WeekOutcome>();
+        for (var i = 0; i < 4; i++) outcomes.Add(Assert.Single((await Store.SettleAsync(start.AddWeeks(i), start.AddWeeks(i).End)).Results).Outcome);
+        Assert.Equal([WeekOutcome.Resting, WeekOutcome.GroupRest, WeekOutcome.Resting, WeekOutcome.Fined], outcomes);
+    }
+
+    [EmulatorFact]
+    public async Task Changing_a_pushed_rest_keeps_the_start_the_member_asked_for()
+    {
+        await AddUser("1");
+        var (first, second) = (await Store.GrantPassAsync("1", 2, "출장", "op", Now), await Store.GrantPassAsync("1", 2, "출장", "op", Now));
+        var start = CertWeek.Parse("2027-02-01");
+        await Store.ChangePassAsync("1", first.Id, (p, all, groupRests) => p.Use(start, all, groupRests, Now));
+        await Store.ChangePassAsync("1", second.Id, (p, all, groupRests) => p.Use(start.AddWeeks(2), all, groupRests, Now));
+        await Store.AddGroupRestWeekAsync(start, "op", Now);
+
+        var ended = await Store.ChangePassAsync("1", second.Id, (p, _, _) => p.EndEarly(start.AddWeeks(3).Start));
+        Assert.Equal((start.AddWeeks(3), start.AddWeeks(4)), (ended.StartWeek, ended.EndWeek));
+        await Store.RemoveGroupRestWeekAsync(start);
+        Assert.Equal(start.AddWeeks(2), (await Store.ListPassesAsync("1")).Single(p => p.Id == second.Id).StartWeek);
     }
 }

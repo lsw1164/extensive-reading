@@ -55,7 +55,7 @@ public static class DevPreview
         await store.GrantPassAsync("1", 4, "운영자 지급", "dev", now);
         var rest = await store.GrantPassAsync("5", 8, "장기 출장", "dev", now);
         var before = week.AddWeeks(-5).Start;
-        await store.ChangePassAsync("5", rest.Id, (p, all) => p.Use(week.AddWeeks(-4), all, before));
+        await store.ChangePassAsync("5", rest.Id, (p, all, groupRests) => p.Use(week.AddWeeks(-4), all, groupRests, before));
         await store.SetNamesAsync("2", "김하늘", ["김바다"], "dev", now);
         await store.SetOpeningBalanceAsync("3", 4000, "dev", now);
         for (var back = 4; back >= 1; back--) await store.SettleAsync(week.AddWeeks(-back), now);

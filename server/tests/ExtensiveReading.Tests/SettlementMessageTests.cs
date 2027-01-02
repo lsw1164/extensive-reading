@@ -13,7 +13,7 @@ public class SettlementMessageTests
     [Fact]
     public void Shows_this_week_overdue_and_total()
     {
-        var pass = RestPass.Grant("p", "5", 4, "출장", "op", Now.AddDays(-20)).Use(Week, [], Now.AddDays(-20));
+        var pass = RestPass.Grant("p", "5", 4, "출장", "op", Now.AddDays(-20)).Use(Week, [], RestScheduleTests.None, Now.AddDays(-20));
         var results = new Settlement(Week, Now,
         [
             new("4", "이OO", 4, WeekOutcome.TargetMet, 0), new("3", "최OO", 3, WeekOutcome.TargetMet, 0),
