@@ -1,6 +1,6 @@
 # 새 독서 인증 앱 (.NET 10)
 
-기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. `extensive-reading-dev`에 배포했고 운영 프로젝트에는 아직 배포하지 않았다.
+기능과 개발 순서는 [docs/features.md](../docs/features.md)에 있다. `extensive-reading-dev`와 `extensive-reading-prod`에 배포했다.
 
 - `src/ExtensiveReading.Core`: 날짜와 주차, 집계, 휴독권, 정산, 벌금 장부. 외부 의존이 없다.
 - `src/ExtensiveReading.Data`: Firestore 저장. `users`와 `cert_events`는 기존 TypeScript 코드와 형식이 같다.
@@ -68,7 +68,7 @@ dotnet test     # 에뮬레이터가 필요한 테스트는 건너뛴다
 
 매주 정산은 `.github/workflows/settlement.yml`이 앱을 호출해서 실행한다. GitHub는 `main` 브랜치에서만 예약 실행을 하므로 자동 정산은 `main`에 합친 뒤부터 돈다.
 
-GitHub는 저장된 키 없이 Workload Identity로 GCP에 로그인한다. 각 프로젝트의 `github-deploy` 서비스 계정을 쓰며, 이 저장소의 정해진 브랜치(`dev`는 dev 프로젝트, `main`은 prod 프로젝트)에서만 쓸 수 있다. prod에는 아직 만들지 않았다.
+GitHub는 저장된 키 없이 Workload Identity로 GCP에 로그인한다. 각 프로젝트의 `github-deploy` 서비스 계정을 쓰며, 이 저장소의 정해진 브랜치(`dev`는 dev 프로젝트, `main`은 prod 프로젝트)에서만 쓸 수 있다.
 
 Docker는 필요 없다. .NET SDK가 이미지를 만들어 Artifact Registry에 올린다. Cloud Run의 환경 변수와 비밀값(Secret Manager)은 배포할 때 바뀌지 않는다.
 
