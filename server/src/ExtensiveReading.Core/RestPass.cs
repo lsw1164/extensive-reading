@@ -16,6 +16,12 @@ public sealed record RestPass
     public DateOnly? ExpiresOn { get; init; }
     public CertWeek? StartWeek { get; init; }
 
+    /// <summary>Weeks an earlier, longer rest pushed this one back. Worked out by <see cref="RestSchedule"/>, not saved.</summary>
+    public int DelayWeeks { get; init; }
+
+    /// <summary>The start the member asked for. This is what is saved.</summary>
+    public CertWeek? RequestedStart => StartWeek?.AddWeeks(-DelayWeeks);
+
     /// <summary>Weeks the whole club rested during this rest. They do not use up the pass, so the rest runs that much longer. Worked out by <see cref="RestSchedule"/>, not saved.</summary>
     public int GroupRestWeeks { get; init; }
 
@@ -80,7 +86,7 @@ public sealed record RestPass
     /// <summary>Takes back a request before the rest starts.</summary>
     public RestPass CancelUse(DateTimeOffset now) =>
         StatusAt(now) == RestPassStatus.Scheduled
-            ? this with { StartWeek = null, GroupRestWeeks = 0 }
+            ? this with { StartWeek = null, DelayWeeks = 0, GroupRestWeeks = 0 }
             : throw new RuleViolationException("아직 시작하지 않은 휴독만 취소할 수 있어요.");
 
     /// <summary>Operator only. The current week stays a rest week, and the next one counts again.</summary>

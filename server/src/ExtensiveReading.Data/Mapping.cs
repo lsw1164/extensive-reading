@@ -40,7 +40,7 @@ internal static class Mapping
     public static Dictionary<string, object?> From(RestPass p) => new()
     {
         ["user_id"] = p.UserId, ["weeks"] = p.Weeks, ["reason"] = p.Reason, ["granted_by"] = p.GrantedBy, ["granted_at"] = p.GrantedAt,
-        ["expires_on"] = p.ExpiresOn?.ToString("yyyy-MM-dd"), ["start_week"] = p.StartWeek?.ToString(),
+        ["expires_on"] = p.ExpiresOn?.ToString("yyyy-MM-dd"), ["start_week"] = p.RequestedStart?.ToString(),
         ["ended_early_at"] = p.EndedEarlyAt?.ToString(), ["revoked"] = p.IsRevoked
     };
 

@@ -36,4 +36,33 @@ public class RestScheduleTests
         var ended = Rest("a", "2027-02-01", 4).EndEarly(Week("2027-02-08").Start);
         Assert.Equal(["2/1 ~ 2/15 새벽 2시"], Periods(Weeks("2027-02-08"), ended));
     }
+
+    [Fact]
+    public void Back_to_back_rests_are_pushed_in_turn_and_come_back()
+    {
+        RestPass[] rests = [Rest("c", "2027-03-15", 1), Rest("a", "2027-02-01", 4), Rest("b", "2027-03-01", 2)];
+        var longer = RestSchedule.Resolve(rests, Weeks("2027-02-08"));
+        Assert.Equal(["3/22 ~ 3/29 새벽 2시", "2/1 ~ 3/8 새벽 2시", "3/8 ~ 3/22 새벽 2시"], longer.Select(RestText.Period));
+        Assert.Equal(["3/15 ~ 3/22 새벽 2시", "2/1 ~ 3/1 새벽 2시", "3/1 ~ 3/15 새벽 2시"], Periods(None, [.. longer]));
+    }
+
+    [Fact]
+    public void Free_weeks_between_rests_absorb_the_push() =>
+        Assert.Equal(["2/1 ~ 3/15 새벽 2시", "3/15 ~ 3/22 새벽 2시"],
+            Periods(Weeks("2027-02-08", "2027-02-15"), Rest("a", "2027-02-01", 4), Rest("b", "2027-03-08", 1)));
+
+    [Fact]
+    public void Another_members_rest_is_not_pushed() =>
+        Assert.Equal(["2/1 ~ 3/8 새벽 2시", "3/1 ~ 3/8 새벽 2시"],
+            Periods(Weeks("2027-02-08"), Rest("a", "2027-02-01", 4), Rest("b", "2027-03-01", 1) with { UserId = "2" }));
+
+    [Fact]
+    public void A_new_request_is_checked_against_the_pushed_periods()
+    {
+        var group = Weeks("2027-02-08");
+        var rests = RestSchedule.Resolve([Rest("a", "2027-02-01", 4), Rest("b", "2027-03-01", 2)], group);
+        var pass = RestPass.Grant("c", "1", 1, "휴가", "op", Now);
+        Assert.Throws<RuleViolationException>(() => pass.Use(Week("2027-03-15"), rests, group, Now));
+        Assert.Equal(Week("2027-03-29"), pass.Use(Week("2027-03-22"), rests, group, Now).EndWeek);
+    }
 }
