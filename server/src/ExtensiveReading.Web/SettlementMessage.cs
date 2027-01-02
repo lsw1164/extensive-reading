@@ -80,11 +80,7 @@ public static class SettlementMessage
             });
         }
 
-        if (older.Count > 0)
-        {
-            var weeks = older.Count(c => c.Week is not null);
-            parts.Add($"밀린 벌금 {Won(older.Sum(c => c.Remaining))}" + (weeks > 0 ? $" ({weeks}주)" : ""));
-        }
+        if (older.Count > 0) parts.Add($"밀린 벌금 {Won(older.Sum(c => c.Remaining))}");
 
         if (parts.Count > 0) lines.Add("  " + string.Join(" + ", parts));
         if (ledger.Unpaid > 0) lines.Add($"  👉 낼 돈 {Won(ledger.Unpaid)}");

@@ -42,7 +42,7 @@ public class SettlementMessageTests
               👉 낼 돈 2,000원
 
             박OO  인증 0회
-              이번 벌금 6,000원 + 밀린 벌금 8,000원 (2주)
+              이번 벌금 6,000원 + 밀린 벌금 8,000원
               👉 낼 돈 14,000원
 
             정OO  휴독 중 (~02-01)
@@ -56,7 +56,7 @@ public class SettlementMessageTests
             [Fine("1", "2026-12-14", 6000), Fine("1", "2026-12-21", 4000), Fine("1", "2027-01-04", 2000)], ["fine_2026-12-14_1"]);
         var text = SettlementMessage.Build(new Settlement(Week, Now, [new("1", "김OO", 2, WeekOutcome.Fined, 2000)]),
             new Dictionary<string, MemberLedger> { ["1"] = ledger }, [])[0];
-        Assert.EndsWith("김OO  인증 2회\n  이번 벌금 2,000원 + 밀린 벌금 4,000원 (1주)\n  👉 낼 돈 6,000원", text);
+        Assert.EndsWith("김OO  인증 2회\n  이번 벌금 2,000원 + 밀린 벌금 4,000원\n  👉 낼 돈 6,000원", text);
     }
 
     [Fact]
